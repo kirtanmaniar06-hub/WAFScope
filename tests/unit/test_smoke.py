@@ -38,11 +38,26 @@ class Decisions(unittest.TestCase):
     def test_partial_and_duplicate(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "log"
-            row = json.dumps({"transaction": event(200)})
-            path.write_text(row)
+            row = json.dumps({"transaction": event(200)}).encode("utf-8")
+            path.write_bytes(row)
             self.assertIsNone(lookup(path, "test", 0))
-            path.write_text((row + "\n") * 2)
-            with self.assertRaises(ValueError):
-                lookup(path, "test", 0)
-            self.assertIsNone(lookup(path, "wrong", 0))
-            self.assertEqual(lookup(path, "test", len(row) + 1), event(200))
+            for ending in (b"\n", b"\r\n"):
+                with self.subTest(ending=ending):
+                    record = row + ending
+                    path.write_bytes(record * 2)
+                    with self.assertRaisesRegex(ValueError, "duplicate audit marker"):
+                        lookup(path, "test", 0)
+                    self.assertIsNone(lookup(path, "wrong", 0))
+                    self.assertEqual(lookup(path, "test", len(record)), event(200))
+
+    def test_offset_between_cr_and_lf(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "log"
+            row = json.dumps({"transaction": event(200)}).encode("utf-8")
+            # A snapshot may catch CR before the writer appends LF.
+            path.write_bytes(row + b"\r")
+            offset = path.stat().st_size
+            self.assertIsNone(lookup(path, "test", offset))
+            with path.open("ab") as stream:
+                stream.write(b"\n" + row + b"\r\n")
+            self.assertEqual(lookup(path, "test", offset), event(200))
