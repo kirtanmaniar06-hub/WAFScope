@@ -37,7 +37,7 @@ Seven ordinary requests should reach the shop with 200, including the readiness 
 - If Docker is unavailable, start the engine and check `docker info` and `docker compose version`.
 - For startup failures run `docker compose logs shop waf smoke`. Check the first error and the printed CRS version. The configuration targets Debian trixie's CRS 3 layout. Unexpected versions, missing logs or mismatched levels fail the check.
 - For unit tests run `python -m unittest -v` using Python 3.12. No pip dependencies are needed.
-- Stop and retain local evidence with `docker compose down`. To delete the project's evidence volume use `docker compose down -v`. Optionally remove the local image with `docker image rm wafscope-local:0.1`.
+- The smoke container waits for the WAF to reach the shop. Both suites verify rule 10002 before running. Each WAF start rotates audit.json to audit.previous, replacing the older backup. Export evidence before restarting twice. This limits history across starts only. A continuously running WAF still writes to its current log. Stop and retain local evidence with `docker compose down`. To delete the project's evidence volume use `docker compose down -v`. Optionally remove the local image with `docker image rm wafscope-local:0.1`.
 
 ## Verification record
 
@@ -62,4 +62,4 @@ docker compose down
 unset PL
 ```
 
-Repeat with PL=2 and PL=3. CI checks these three levels and rejects a deliberately incorrect PL3 claim on PL1. PL4 is an additional diagnostic outside the Day 1 gate. Its JSON checkout assertion currently fails on CRS 3.3.7. See [the retest](docs/retest.md). Do not count the café or method-policy controls as attack detections.
+Repeat with PL=2 and PL=3. CI checks these three levels and rejects both PL2 and PL3 claims against PL1. It also runs PL4. The integration command exits with failure when PL4 blocks JSON checkout. CI warns only for the exact known signature in issue #6 (30 identical blocks, rules 920273 and 949110, no other failures). Any different failure fails CI. See [the retest](docs/retest.md). Do not count the café or method-policy controls as attack detections.

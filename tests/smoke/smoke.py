@@ -24,7 +24,12 @@ CASES = [
 def lookup(path, marker, offset):
     found = []
     with path.open("rb") as stream:
-        stream.seek(offset)
+        # This offset was sampled before sending the marked request. If it
+        # splits an earlier record, only that record's suffix can be ignored.
+        if offset:
+            stream.seek(offset - 1)
+            if stream.read(1) != b"\n":
+                stream.readline()
         for line in stream:
             if not line.endswith(b"\n"):
                 break
@@ -46,6 +51,14 @@ def classify(status, upstream, tx):
     if status == 403 and "949110" in rules:
         return "blocked", rules
     return "invalid", rules
+
+
+def verify_level(tx, level):
+    if not any(
+        m["details"]["ruleId"] == "10002" and m["message"] == f"Active PL {level}"
+        for m in tx["messages"]
+    ):
+        raise ValueError("Active paranoia level differs from requested level")
 
 
 def check(method, path, audit, level):
@@ -76,11 +89,7 @@ def check(method, path, audit, level):
     if not tx or tx["request"]["uri"] != path or tx["request"]["method"] != method:
         raise ValueError(f"Missing or inconsistent audit evidence for {marker}")
     if path == "/ready":
-        if not any(
-            m["details"]["ruleId"] == "10002" and m["message"] == f"Active PL {level}"
-            for m in tx["messages"]
-        ):
-            raise ValueError("Active paranoia level differs from requested level")
+        verify_level(tx, level)
         print(json.dumps(tx["producer"]))
     outcome, ids = classify(
         response.status, response.getheader("X-Shop") == "reached", tx

@@ -5,12 +5,19 @@ import os
 from pathlib import Path
 
 
+def rotate_audit(audit):
+    """Keep just the preceding process log. Only called before NGINX starts."""
+    if audit.exists():
+        audit.replace(audit.with_suffix(".previous"))
+    audit.touch(mode=0o600, exist_ok=False)
+
+
 def start(root, level):
     rules = sorted((root / "usr/share/modsecurity-crs/rules").glob("*.conf"))
     if not rules or "901-" not in rules[0].name:
         raise RuntimeError("Expected Debian CRS 3 initialization rules")
     audit = Path("audit.json").absolute()
-    audit.touch(mode=0o600)
+    rotate_audit(audit)
     config = Path("lab.conf").absolute()
     includes = "\n".join(f"Include {p}" for p in rules[1:])
     config.write_text(f"""SecRuleEngine On

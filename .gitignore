@@ -18,3 +18,4 @@ docs/day1.txt
 docs/retest.txt
 .pytest_cache/
 .coverage
+audit.previous

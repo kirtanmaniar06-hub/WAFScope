@@ -22,9 +22,31 @@ jobs:
                 exit 1
               fi
               grep -F 'Active paranoia level differs from requested level' mismatch.txt
+              if docker compose run --rm smoke python -m tests.integration.test_firewall --level 2 > mismatch.txt 2>&1; then
+                echo "Integration suite accepted PL2 against PL1"
+                exit 1
+              fi
+              grep -F 'Active paranoia level differs from requested level' mismatch.txt
             fi
             docker compose down
           done
+      - name: Track the PL4 checkout finding (issue 6)
+        env:
+          PL: "4"
+        run: |
+          docker compose up --abort-on-container-exit --exit-code-from smoke
+          docker compose down
+          result=0
+          docker compose run --rm smoke python -m tests.integration.test_firewall --level 4 > "$RUNNER_TEMP/pl4.log" 2>&1 || result=$?
+          cat "$RUNNER_TEMP/pl4.log"
+          if [ "$result" -ne 0 ]; then
+            test "$result" -eq 1
+            grep -Fx "PL4: 1 failed ['T4 POST json x30']" "$RUNNER_TEMP/pl4.log"
+            grep -Fx "FAIL T4 POST json x30 | {('blocked', 403, ('920273', '949110')): 30}" "$RUNNER_TEMP/pl4.log"
+            echo "::warning::Issue 6 reproduced. PL4 blocked all 30 legitimate JSON requests."
+          else
+            grep -Fx 'PL4: 0 failed []' "$RUNNER_TEMP/pl4.log"
+          fi
       - if: failure()
         run: docker compose logs waf shop
       - if: always()

@@ -1,14 +1,16 @@
 """Integration checks for the isolated WAF and shop."""
+
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
 import sys
 import time
 import uuid
 
-from tests.smoke.smoke import classify, lookup
+from tests.smoke.smoke import classify, lookup, verify_level
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON = {"Content-Type": "application/json"}
@@ -17,8 +19,13 @@ JSON = {"Content-Type": "application/json"}
 def send(audit, method, path, body=None, extra=None):
     marker, offset = uuid.uuid4().hex, audit.stat().st_size
     conn = HTTPConnection("127.0.0.1", 18080, timeout=5)
-    headers = {"Host": "shop.local", "X-Lab-ID": marker,
-               "User-Agent": "WAFScope/0.1", "Accept": "text/plain", **(extra or {})}
+    headers = {
+        "Host": "shop.local",
+        "X-Lab-ID": marker,
+        "User-Agent": "WAFScope/0.1",
+        "Accept": "text/plain",
+        **(extra or {}),
+    }
     try:
         conn.request(method, path, body=body, headers=headers)
         res = conn.getresponse()
@@ -35,17 +42,38 @@ def send(audit, method, path, body=None, extra=None):
     return outcome, rules, res.status, tx
 
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--level", type=int, required=True)
-    p.add_argument("--audit", type=Path, default=Path("/evidence/audit.json"))
-    a = p.parse_args()
+def wait_ready(audit, level):
     for _ in range(50):
         try:
-            send(a.audit, "GET", "/ready")
-            break
-        except OSError:
-            time.sleep(0.4)
+            outcome, _, status, tx = send(audit, "GET", "/ready")
+        except (OSError, HTTPException):
+            pass
+        else:
+            if outcome == "allowed" and status == 200 and tx:
+                verify_level(tx, level)
+                return
+        time.sleep(0.4)
+    raise TimeoutError("No verified WAF and shop readiness response")
+
+
+def post_results(audit, body, head):
+    results = Counter()
+    for _ in range(30):
+        try:
+            outcome, rules, status, _ = send(audit, "POST", "/checkout", body, head)
+            key = status if outcome == "allowed" else (outcome, status, tuple(rules))
+        except (OSError, HTTPException) as error:
+            key = type(error).__name__
+        results[key] += 1
+    return results
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--level", type=int, choices=range(1, 5), required=True)
+    p.add_argument("--audit", type=Path, default=Path("/evidence/audit.json"))
+    a = p.parse_args()
+    wait_ready(a.audit, a.level)
     failed = []
 
     def check(name, ok, detail):
@@ -68,6 +96,7 @@ def main():
     def one(i):
         o, r, s, tx = send(a.audit, "GET", f"/product/{i}")
         return o == "allowed" and tx["request"]["uri"] == f"/product/{i}"
+
     with ThreadPoolExecutor(10) as pool:
         good = sum(pool.map(one, range(100)))
     check("T3 correlation x100", good == 100, f"{good}/100")
@@ -78,18 +107,17 @@ def main():
         ("json", json.dumps({"item": 4, "note": "leave at door"}), JSON),
         ("large", "note=" + "a" * 100_000, FORM),
     ]:
-        results = []
-        for _ in range(30):
-            try:
-                results.append(send(a.audit, "POST", "/checkout", body, head)[2])
-            except OSError as e:
-                results.append(type(e).__name__)
-        check(f"T4 POST {name} x30", set(results) == {200}, {x: results.count(x) for x in set(results)})
+        results = post_results(a.audit, body, head)
+        check(f"T4 POST {name} x30", results == {200: 30}, dict(results))
 
     # 5. Methods a real shop needs (default CRS policy refuses them)
     for method in ("PUT", "DELETE"):
         o, r, s, _ = send(a.audit, method, "/profile")
-        check(f"T5 {method} refused by policy", o == "blocked" and "911100" in r, f"{o} {s} {r}")
+        check(
+            f"T5 {method} refused by policy",
+            o == "blocked" and "911100" in r,
+            f"{o} {s} {r}",
+        )
 
     print(f"PL{a.level}: {len(failed)} failed {failed}")
     sys.exit(1 if failed else 0)

@@ -19,11 +19,27 @@ services:
         condition: service_healthy
     network_mode: "service:shop"
     volumes: ["audit:/evidence"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from http.client import HTTPConnection
+          c = HTTPConnection("127.0.0.1", 18080, timeout=2)
+          c.request("GET", "/ready", headers={"Host":"shop.local","User-Agent":"WAFScope/0.1","Accept":"text/plain"})
+          r = c.getresponse()
+          raise SystemExit(0 if r.status == 200 and r.getheader("X-Shop") == "reached" else 1)
+      interval: 5s
+      timeout: 3s
+      retries: 12
     command: ["python", "/opt/lab/firewall.py", "--level", "${PL:-1}"]
   smoke:
     working_dir: /opt/lab
     <<: *runtime
-    depends_on: [waf]
+    depends_on:
+      waf:
+        condition: service_healthy
     network_mode: "service:shop"
     volumes: ["audit:/evidence:ro"]
     command: ["python", "-m", "tests.smoke.smoke", "--level", "${PL:-1}"]
