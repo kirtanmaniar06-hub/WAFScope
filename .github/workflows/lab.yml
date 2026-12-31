@@ -1,0 +1,21 @@
+name: Local lab checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest -v
+      - run: docker compose config -q && docker compose build shop
+      - run: |
+          for level in 1 3; do
+            export PL=$level
+            docker compose up --abort-on-container-exit --exit-code-from smoke
+          done
+      - if: failure()
+        run: docker compose logs waf shop
+      - if: always()
+        run: docker compose down -v

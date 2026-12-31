@@ -1,0 +1,128 @@
+"""Ten fixed local checks. No external targets or user-supplied requests."""
+
+import argparse
+from http.client import HTTPConnection, HTTPException
+import json
+from pathlib import Path
+import time
+import uuid
+
+CASES = [
+    ("GET", "/ready", "allowed"),
+    ("GET", "/catalog", "allowed"),
+    ("GET", "/search?q=blue", "allowed"),
+    ("GET", "/product/4", "allowed"),
+    ("GET", "/cart", "allowed"),
+    ("GET", "/checkout", "allowed"),
+    ("GET", "/orders", "allowed"),
+    ("GET", "/members", "shop-denied"),
+    ("LABCHECK", "/cart", "blocked"),
+    ("LABCHECK", "/checkout", "blocked"),
+]
+
+
+def lookup(path, marker, offset):
+    found = []
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        for line in stream:
+            if not line.endswith(b"\n"):
+                break
+            tx = json.loads(line)["transaction"]
+            headers = tx["request"]["headers"]
+            if any(k.lower() == "x-lab-id" and v == marker for k, v in headers.items()):
+                found.append(tx)
+    if len(found) > 1:
+        raise ValueError("duplicate audit marker")
+    return found[0] if found else None
+
+
+def classify(status, upstream, tx):
+    if not tx or status != tx["response"]["http_code"]:
+        return "invalid", []
+    rules = sorted({str(m["details"]["ruleId"]) for m in tx["messages"]})
+    if upstream:
+        return {200: "allowed", 403: "shop-denied"}.get(status, "invalid"), rules
+    if status == 403 and "949110" in rules:
+        return "blocked", rules
+    return "invalid", rules
+
+
+def check(method, path, audit, level):
+    marker = uuid.uuid4().hex
+    offset = audit.stat().st_size
+    conn = HTTPConnection("127.0.0.1", 18080, timeout=3)
+    try:
+        conn.request(
+            method,
+            path,
+            headers={
+                "Host": "shop.local",
+                "X-Lab-ID": marker,
+                "User-Agent": "WAFScope/0.1",
+                "Accept": "text/plain",
+            },
+        )
+        response = conn.getresponse()
+        response.read()
+    finally:
+        conn.close()
+    deadline = time.monotonic() + 3
+    while True:
+        tx = lookup(audit, marker, offset)
+        if tx or time.monotonic() >= deadline:
+            break
+        time.sleep(0.05)
+    if not tx or tx["request"]["uri"] != path or tx["request"]["method"] != method:
+        raise ValueError(f"Missing or inconsistent audit evidence for {marker}")
+    if path == "/ready":
+        if not any(
+            m["details"]["ruleId"] == "10002" and m["message"] == f"Active PL {level}"
+            for m in tx["messages"]
+        ):
+            raise ValueError("Active paranoia level differs from requested level")
+        print(json.dumps(tx["producer"]))
+    outcome, ids = classify(
+        response.status, response.getheader("X-Shop") == "reached", tx
+    )
+    print(
+        json.dumps(
+            dict(
+                marker=marker,
+                method=method,
+                path=path,
+                status=response.status,
+                outcome=outcome,
+                rules=ids,
+                level=level,
+            )
+        ),
+        flush=True,
+    )
+    return outcome, ids
+
+
+def run(level, audit):
+    for method, path, expected in CASES:
+        deadline = time.monotonic() + 25
+        while True:
+            try:
+                outcome, ids = check(method, path, audit, level)
+                break
+            except (OSError, HTTPException):
+                if path != "/ready" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.4)
+        if outcome != expected or (expected == "blocked" and "911100" not in ids):
+            raise ValueError(
+                f"{method} {path}: expected {expected}, got {outcome} with {ids}"
+            )
+    print(f"PASS PL{level}: {len(CASES)} linked transactions")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--level", type=int, choices=range(1, 5), required=True)
+    parser.add_argument("--audit", type=Path, default=Path("/evidence/audit.json"))
+    options = parser.parse_args()
+    run(options.level, options.audit)

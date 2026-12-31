@@ -1,0 +1,24 @@
+{"modsecurity": "ModSecurity v3.0.14 (Linux)", "connector": "ModSecurity-nginx v1.0.3", "secrules_engine": "Enabled", "components": ["OWASP_CRS/3.3.7\""]}
+{"marker": "b633203b0f4041b0bdd20ae510193dd0", "method": "GET", "path": "/ready", "status": 200, "outcome": "allowed", "rules": ["10002"], "level": 1}
+{"marker": "196e66863e024da5aff0b256d59c9cd9", "method": "GET", "path": "/catalog", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "175f028dc4e94de1bc613b9adea342a8", "method": "GET", "path": "/search?q=blue", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "e4f391a15d1240b5a5e2dc2853957372", "method": "GET", "path": "/product/4", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "3c19e101904442aa82dc18c86955c2d2", "method": "GET", "path": "/cart", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "a387fd5aa4054d27b0892820edb47575", "method": "GET", "path": "/checkout", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "0ea15313f2454cefae0b741437c24eca", "method": "GET", "path": "/orders", "status": 200, "outcome": "allowed", "rules": [], "level": 1}
+{"marker": "c01365383cd84501ba529d0bbaa4e782", "method": "GET", "path": "/members", "status": 403, "outcome": "shop-denied", "rules": [], "level": 1}
+{"marker": "39559f2c8d96451faa4445f00e689329", "method": "LABCHECK", "path": "/cart", "status": 403, "outcome": "blocked", "rules": ["911100", "949110"], "level": 1}
+{"marker": "f97aa97e133040558596ac96beb0e7dd", "method": "LABCHECK", "path": "/checkout", "status": 403, "outcome": "blocked", "rules": ["911100", "949110"], "level": 1}
+PASS PL1: 10 linked transactions
+{"modsecurity": "ModSecurity v3.0.14 (Linux)", "connector": "ModSecurity-nginx v1.0.3", "secrules_engine": "Enabled", "components": ["OWASP_CRS/3.3.7\""]}
+{"marker": "70c1123078944334aa3be747ea48f2ee", "method": "GET", "path": "/ready", "status": 200, "outcome": "allowed", "rules": ["10002"], "level": 3}
+{"marker": "0fc1325b63084572a81a11c1380c3264", "method": "GET", "path": "/catalog", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "c8cd041230cf4780ab8703d910798a94", "method": "GET", "path": "/search?q=blue", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "082925d5520946dc8a0e62d099a49cda", "method": "GET", "path": "/product/4", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "2c74ed77ed9a444698c983cb723a70bc", "method": "GET", "path": "/cart", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "48225d292e984c59ac527b85877d45d3", "method": "GET", "path": "/checkout", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "fc07c1919d3a485ab246a16b8e5061e6", "method": "GET", "path": "/orders", "status": 200, "outcome": "allowed", "rules": [], "level": 3}
+{"marker": "abebaa7b84fb4a8fb57e26b02bd5741a", "method": "GET", "path": "/members", "status": 403, "outcome": "shop-denied", "rules": [], "level": 3}
+{"marker": "b14d4f4c68ed45f1b3aae2c7d235d417", "method": "LABCHECK", "path": "/cart", "status": 403, "outcome": "blocked", "rules": ["911100", "949110"], "level": 3}
+{"marker": "d7a22d26d177493c8d81d1d9cac6a741", "method": "LABCHECK", "path": "/checkout", "status": 403, "outcome": "blocked", "rules": ["911100", "949110"], "level": 3}
+PASS PL3: 10 linked transactions

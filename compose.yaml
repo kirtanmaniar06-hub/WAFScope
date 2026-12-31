@@ -1,0 +1,30 @@
+x-runtime: &runtime
+  image: wafscope-local:0.1
+  build: .
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  shop:
+    <<: *runtime
+    network_mode: none
+    command: ["python", "/opt/lab/shop.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18081/ready', timeout=2)"]
+      interval: 2s
+      retries: 15
+  waf:
+    <<: *runtime
+    depends_on:
+      shop:
+        condition: service_healthy
+    network_mode: "service:shop"
+    volumes: ["audit:/evidence"]
+    command: ["python", "/opt/lab/firewall.py", "--level", "${PL:-1}"]
+  smoke:
+    <<: *runtime
+    depends_on: [waf]
+    network_mode: "service:shop"
+    volumes: ["audit:/evidence:ro"]
+    command: ["python", "/opt/lab/smoke.py", "--level", "${PL:-1}"]
+volumes:
+  audit:

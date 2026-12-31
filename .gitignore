@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.db*
+*.sqlite*
+*.har
+*.log
+.env*
+.venv/
+audit.json
+nginx.conf
+lab.conf
+node_modules/
+dist/
