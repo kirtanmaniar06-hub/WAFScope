@@ -1,19 +1,7 @@
-"""
-WAFScope consolidated execution suite
-=====================================
+"""WAFScope | Three-phase suite | Check request handling, firewall decisions and deployment.
 
-Run from the repository root:
-    python -m unittest tests.test_all_phases -v
-
-Optional live Docker/Compose checks:
-    WAFSCOPE_RUN_LIVE=1 python -m unittest tests.test_all_phases -v
-
-This file tests only components present in the current WAFScope repository:
-shop.py, firewall.py, tests/smoke/smoke.py, tests/integration/test_firewall.py,
-compose.yaml, Dockerfile and the existing GitHub Actions workflow.
-
-The live tests are opt-in because they start containers and exercise the local
-lab. No test sends traffic to an external target.
+Run from the repository root with python -m unittest tests.test_all_phases -v.
+Set WAFSCOPE_RUN_LIVE=1 to include the three live Docker checks.
 """
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# WAFScope | Build files | Include only the lab scripts and tests in the Docker build.
 *
 !firewall.py
 !shop.py

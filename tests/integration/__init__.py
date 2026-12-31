@@ -1,1 +1,1 @@
-"""WAFScope integration checks."""
+"""WAFScope | Integration tests | Check the firewall and shop together."""

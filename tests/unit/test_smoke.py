@@ -1,3 +1,5 @@
+"""WAFScope | Audit tests | Check firewall decisions and incomplete or duplicate records."""
+
 import json
 from pathlib import Path
 import tempfile

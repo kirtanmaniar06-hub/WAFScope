@@ -1,4 +1,4 @@
-"""Integration checks for the isolated WAF and shop."""
+"""WAFScope | Integration tests | Verify request paths, body sizes and firewall decisions."""
 
 import argparse
 from collections import Counter

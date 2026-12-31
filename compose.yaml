@@ -1,3 +1,4 @@
+# WAFScope | Local lab | Run the shop, firewall and smoke tests on one isolated network.
 x-runtime: &runtime
   image: wafscope-local:0.1
   build: .

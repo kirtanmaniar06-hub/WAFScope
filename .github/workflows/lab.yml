@@ -1,3 +1,4 @@
+# WAFScope | CI | Run Python tests on Windows and the Docker lab on Ubuntu.
 name: Local lab checks
 on: [push, pull_request, workflow_dispatch]
 permissions:

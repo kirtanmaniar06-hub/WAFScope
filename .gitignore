@@ -1,3 +1,4 @@
+# WAFScope | Local files | Keep generated files, traffic captures and logs out of Git.
 __pycache__/
 *.pyc
 *.db*

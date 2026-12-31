@@ -1,4 +1,4 @@
-"""Day 1 failure modes that are hard to reproduce by timing alone."""
+"""WAFScope | Reliability tests | Check startup, log rotation and request handling."""
 
 import io
 import json

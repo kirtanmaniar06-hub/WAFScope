@@ -1,1 +1,1 @@
-"""WAFScope tests checks."""
+"""WAFScope | Tests | Checks for the local firewall lab."""

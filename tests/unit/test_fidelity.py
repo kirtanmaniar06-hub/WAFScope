@@ -1,4 +1,4 @@
-"""Regression checks for audit integrity and the integration client."""
+"""WAFScope | Request tests | Check request details, byte counts and audit offsets."""
 
 from http.client import IncompleteRead
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""Start a loopback-only Debian NGINX + ModSecurity v3 + CRS lab."""
+"""WAFScope | Firewall | Configure NGINX, load ModSecurity and CRS, and start the local firewall."""
 
 import argparse
 import os

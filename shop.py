@@ -1,4 +1,4 @@
-"""Stateless loopback shop with bounded body consumption."""
+"""WAFScope | Test shop | Handle local requests and report how many body bytes arrived."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re

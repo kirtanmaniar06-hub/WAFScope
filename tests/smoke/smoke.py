@@ -1,4 +1,4 @@
-"""Fixed local checks. No external targets or user-supplied requests."""
+"""WAFScope | Smoke tests | Verify the active paranoia level and match requests to audit records."""
 
 import argparse
 from http.client import HTTPConnection, HTTPException
