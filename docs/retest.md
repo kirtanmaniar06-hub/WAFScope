@@ -18,4 +18,4 @@ The shop previously closed before reading checkout bodies. A separate sequential
 
 PL4 returned 403 for every benign JSON example. Audit records showed rule 920273 and blocking evaluation 949110. Keep the assertion and investigate during tuning. Changing the expected response or dropping the case would hide a false positive. The path check tests audit fidelity even when enforcement denies the request. Method refusals check policy, not shop compatibility.
 
-The current suite has 25 unit tests. The table above records the earlier native run. PRD Day 1 requires PL1 and PL3. PL2 extends coverage for the case study. These checks do not measure attack detection. Repeat them when moving from Debian CRS 3 to a pinned release image.
+The [test guide](../README.md#three-phase-checks) covers the current suites. The table above records the earlier native run. PRD Day 1 requires PL1 and PL3. PL2 extends coverage for the case study. These checks do not measure attack detection. Repeat them when moving from Debian CRS 3 to a pinned release image.

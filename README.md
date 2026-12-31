@@ -44,7 +44,7 @@ Seven ordinary requests should reach the shop with 200, including the readiness 
 
 ## Verification record
 
-The current suite contains 25 unit tests. The initial native Linux checks used two smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
+The original unit suite now runs alongside the [three-phase checks](#three-phase-checks). The initial native Linux checks used two smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
 
 ## Extended checks
 
@@ -79,3 +79,29 @@ Remove-Item Env:PL
 ```
 
 Repeat with PL=2 and PL=3. CI checks these three levels and rejects both PL2 and PL3 claims against PL1. It also runs PL4. The integration command exits with failure when PL4 blocks JSON checkout. CI warns only for the exact known signature in issue #6 (30 identical blocks, rules 920273 and 949110, no other failures). Any different failure fails CI. See [the retest](docs/retest.md). Do not count the café or method-policy controls as attack detections.
+
+## Three-phase checks
+
+Run `python -m unittest tests.test_all_phases -v` from the repository root.
+The [consolidated suite](tests/test_all_phases.py) contains 39 correctness checks, 14 decision and regression checks, 7 deployment checks and 3 optional live Docker checks.
+Run `python -m unittest -v` to include the other 25 tests. The three live tests skip by default.
+On Windows, if directory symlinks are unavailable, the configuration-generation test reports a separate skip. Linux CI exercises it.
+
+To include the live tests on Linux or macOS, start Docker and run
+
+```bash
+WAFSCOPE_RUN_LIVE=1 python -m unittest tests.test_all_phases -v
+```
+
+On Windows PowerShell with Linux containers, run
+
+```powershell
+$env:WAFSCOPE_RUN_LIVE = "1"
+try {
+    python -m unittest tests.test_all_phases -v
+} finally {
+    Remove-Item Env:WAFSCOPE_RUN_LIVE
+}
+```
+
+The live checks validate Compose, build the shop image and run the PL1 smoke controls. They use temporary Compose projects and clean up the smoke project's containers and volume. The local image tag is shared with the normal lab. Ubuntu CI explicitly opts in. The separate multi-level workflow tracks the PL4 checkout finding. These checks cover the Day 1 controls only.

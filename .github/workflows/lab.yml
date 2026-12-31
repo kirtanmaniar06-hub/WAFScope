@@ -17,7 +17,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - run: python3 -m unittest -v
+      - name: Run all tests including the live Compose checks
+        env:
+          WAFSCOPE_RUN_LIVE: "1"
+        run: python3 -m unittest -v
       - run: docker compose config -q && docker compose build shop
       - run: |
           for level in 1 2 3; do
