@@ -1,4 +1,4 @@
-"""Ten fixed local checks. No external targets or user-supplied requests."""
+"""Fixed local checks. No external targets or user-supplied requests."""
 
 import argparse
 from http.client import HTTPConnection, HTTPException
@@ -118,6 +118,12 @@ def run(level, audit):
                 f"{method} {path}: expected {expected}, got {outcome} with {ids}"
             )
     print(f"PASS PL{level}: {len(CASES)} linked transactions")
+    # An actual CRS decision complements the /ready configuration probe.
+    observed, ids = check("GET", "/search?q=caf%C3%A9", audit, level)
+    expected = "blocked" if level >= 3 else "allowed"
+    if observed != expected or (level >= 3 and "920272" not in ids):
+        raise ValueError(f"Unexpected café decision at PL{level}: {observed} {ids}")
+    print(f"PASS PL{level}: café {observed}")
 
 
 if __name__ == "__main__":

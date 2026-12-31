@@ -5,6 +5,16 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 class Shop(BaseHTTPRequestHandler):
     def respond(self):
+        # Finish reading the bounded request before replying. Closing with
+        # unread data can reset the upstream connection and cause a 502.
+        length = self.headers.get("Content-Length", "0")
+        if not length.isdecimal() or len(length) > 10:
+            return self.send_error(400)
+        size = int(length)
+        if size > 1024 * 1024:
+            return self.send_error(413)
+        if len(self.rfile.read(size)) != size:
+            return self.send_error(400)
         self.send_response(403 if self.path == "/members" else 200)
         self.send_header("X-Shop", "reached")
         self.end_headers()

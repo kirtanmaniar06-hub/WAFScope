@@ -6,13 +6,13 @@ This engineering milestone checks whether a firewall result can be traced back t
 
 Install Docker Desktop with Linux containers or Docker Engine with Compose v2. Start Docker. Open a terminal in the directory containing compose.yaml. Internet is required to build the image. The three running services share a loopback-only network with no host ports.
 
-Run the ten controls at level 1.
+Run ten controls and the additional café search at level 1.
 
 ```sh
 docker compose up --build --abort-on-container-exit --exit-code-from smoke
 ```
 
-Look for `PASS PL1: 10 linked transactions`. The containers stop when the checks finish. Now rerun at level 3. On Windows PowerShell use the following commands.
+Look for `PASS PL1: 10 linked transactions`. Also check for `PASS PL1: café allowed`. The containers stop when the checks finish. Now rerun at level 3. On Windows PowerShell use the following commands.
 
 ```powershell
 $env:PL = "3"
@@ -26,7 +26,7 @@ On macOS or Linux use the following command.
 PL=3 docker compose up --abort-on-container-exit --exit-code-from smoke
 ```
 
-Expect `PASS PL3: 10 linked transactions`. Changing PL changes the Compose service command. Use up so Compose picks up that change. The probe reads the level from ModSecurity's transaction variables. Rule 10002 records it solely for diagnostics.
+Expect `PASS PL3: 10 linked transactions` followed by `PASS PL3: café blocked`. Changing PL changes the Compose service command. Use up so Compose picks up that change. The probe reads the level from ModSecurity's transaction variables. Rule 10002 records it solely for diagnostics.
 
 ## Read the output
 
@@ -41,4 +41,18 @@ Seven ordinary requests should reach the shop with 200, including the readiness 
 
 ## Verification record
 
-On 31 December 2026 the Python scripts passed 7 unit tests and two native Linux smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. The [sample output](docs/day1.txt) is from these native processes. Compose configuration validation passed. Container build, cold install time and GitHub Actions execution still require a Docker host. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
+On 31 December 2026 the Python scripts passed 7 unit tests and two native Linux smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. The [sample output](docs/day1.txt) is from these native processes. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
+
+## Extended checks
+
+The uploaded [extra suite](day1_extra.py) runs unchanged. After the initial build, use Bash from the repository root. Select the same level for the firewall and the test process.
+
+```bash
+export PL=1
+docker compose down
+docker compose run --rm -v "${PWD}/day1_extra.py:/opt/lab/day1_extra.py:ro" smoke python /opt/lab/day1_extra.py --level "$PL"
+docker compose down
+unset PL
+```
+
+Repeat with PL=2 and PL=3. CI checks these three levels and rejects a deliberately incorrect PL3 claim on PL1. PL4 is an additional diagnostic outside the Day 1 gate. Its JSON checkout assertion currently fails on CRS 3.3.7. See [the retest](docs/retest.md). Do not count the café or method-policy controls as attack detections.
