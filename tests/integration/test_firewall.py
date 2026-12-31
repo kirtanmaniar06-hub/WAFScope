@@ -1,4 +1,4 @@
-"""Extra Day 1 checks. Run next to smoke.py against the local lab only."""
+"""Integration checks for the isolated WAF and shop."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
@@ -8,8 +8,7 @@ import sys
 import time
 import uuid
 
-sys.path.insert(0, "/opt/lab")
-from smoke import classify, lookup
+from tests.smoke.smoke import classify, lookup
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON = {"Content-Type": "application/json"}

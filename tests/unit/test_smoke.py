@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from smoke import classify, lookup
+from tests.smoke.smoke import classify, lookup
 
 
 def event(status, *ids):

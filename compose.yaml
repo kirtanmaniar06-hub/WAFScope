@@ -21,10 +21,11 @@ services:
     volumes: ["audit:/evidence"]
     command: ["python", "/opt/lab/firewall.py", "--level", "${PL:-1}"]
   smoke:
+    working_dir: /opt/lab
     <<: *runtime
     depends_on: [waf]
     network_mode: "service:shop"
     volumes: ["audit:/evidence:ro"]
-    command: ["python", "/opt/lab/smoke.py", "--level", "${PL:-1}"]
+    command: ["python", "-m", "tests.smoke.smoke", "--level", "${PL:-1}"]
 volumes:
   audit:

@@ -11,3 +11,10 @@ nginx.conf
 lab.conf
 node_modules/
 dist/
+
+# Generated test output
+mismatch.txt
+docs/day1.txt
+docs/retest.txt
+.pytest_cache/
+.coverage

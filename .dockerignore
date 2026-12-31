@@ -1,4 +1,7 @@
 *
 !firewall.py
 !shop.py
-!smoke.py
+!tests/
+!tests/**
+**/__pycache__
+**/*.pyc

@@ -1,6 +1,6 @@
 # Day 1 retest · 31 December 2026
 
-Baseline 30036cc. Native loopback processes on Linux, NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level used an independent firewall start and the same shop. The original and updated [test transcripts](retest.txt) include the negative check. Its level-mismatch exception is expected.
+Baseline 30036cc. Native loopback processes on Linux, NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level used an independent firewall start and the same shop. The [Docker run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52954334562) also checked that an incorrect level raises the expected mismatch error.
 
 | Check | PL1 | PL2 | PL3 | PL4 |
 |---|---|---|---|---|

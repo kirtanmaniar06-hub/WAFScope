@@ -15,9 +15,9 @@ jobs:
             export PL=$level
             docker compose up --abort-on-container-exit --exit-code-from smoke
             docker compose down
-            docker compose run --rm -v "${PWD}/day1_extra.py:/opt/lab/day1_extra.py:ro" smoke python /opt/lab/day1_extra.py --level "$level"
+            docker compose run --rm smoke python -m tests.integration.test_firewall --level "$level"
             if [ "$level" = 1 ]; then
-              if docker compose run --rm smoke python /opt/lab/smoke.py --level 3 > mismatch.txt 2>&1; then
+              if docker compose run --rm smoke python -m tests.smoke.smoke --level 3 > mismatch.txt 2>&1; then
                 echo "Incorrect level accepted"
                 exit 1
               fi

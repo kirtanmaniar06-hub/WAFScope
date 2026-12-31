@@ -41,16 +41,23 @@ Seven ordinary requests should reach the shop with 200, including the readiness 
 
 ## Verification record
 
-On 31 December 2026 the Python scripts passed 7 unit tests and two native Linux smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. The [sample output](docs/day1.txt) is from these native processes. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
+On 31 December 2026 the Python scripts passed 7 unit tests and two native Linux smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
 
 ## Extended checks
 
-The uploaded [extra suite](day1_extra.py) runs unchanged. After the initial build, use Bash from the repository root. Select the same level for the firewall and the test process.
+| Suite | What it checks | How to run |
+|---|---|---|
+| [Unit](tests/unit/test_smoke.py) | Audit correlation and decision logic | `python -m unittest -v` |
+| [Smoke](tests/smoke/smoke.py) | Ten local controls and the café level check | Compose command above |
+| [Integration](tests/integration/test_firewall.py) | Concurrency, request fidelity, checkout bodies and method policy | Commands below |
+
+Rebuild after changing the tests. The image includes the suite, so no host file mount is needed. From the repository root in Bash, run
 
 ```bash
+docker compose build shop
 export PL=1
 docker compose down
-docker compose run --rm -v "${PWD}/day1_extra.py:/opt/lab/day1_extra.py:ro" smoke python /opt/lab/day1_extra.py --level "$PL"
+docker compose run --rm smoke python -m tests.integration.test_firewall --level "$PL"
 docker compose down
 unset PL
 ```

@@ -1,0 +1,1 @@
+"""WAFScope tests checks."""
