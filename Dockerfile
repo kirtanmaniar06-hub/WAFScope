@@ -1,5 +1,5 @@
 # WAFScope | Lab image | Install NGINX, ModSecurity and CRS and copy the shop and tests.
-FROM python:3.12-slim-trixie
+FROM python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nginx libnginx-mod-http-modsecurity modsecurity-crs \
     && rm -rf /var/lib/apt/lists/* \

@@ -8,8 +8,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - run: python -m unittest -v
@@ -17,12 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
       - name: Run all tests including the live Compose checks
         env:
           WAFSCOPE_RUN_LIVE: "1"
         run: python3 -m unittest -v
       - run: docker compose config -q && docker compose build shop
+      - name: Record installed lab versions
+        run: docker compose run --rm --no-deps shop dpkg-query -W nginx libnginx-mod-http-modsecurity libmodsecurity3t64 modsecurity-crs
       - run: |
           for level in 1 2 3; do
             export PL=$level

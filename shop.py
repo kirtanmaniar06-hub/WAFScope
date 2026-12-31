@@ -1,10 +1,14 @@
 """WAFScope | Test shop | Handle local requests and report how many body bytes arrived."""
 
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 from urllib.parse import urlsplit
 
 LIMIT = 1024 * 1024
+TOKEN = rb"[a-zA-Z0-9!#$%&'*+.^_`|~-]+"
+EXTENSION = re.compile(TOKEN + rb"(?:=" + TOKEN + rb")?")
+TRAILER = re.compile(TOKEN + rb":[\t -~]*\r\n")
 
 
 class ShopServer(ThreadingHTTPServer):
@@ -40,15 +44,19 @@ def read_body(headers, stream):
             or len(line) > 1024
         ):
             raise ValueError
-        size = int(line.split(b";", 1)[0], 16)
+        number, *extensions = line[:-2].split(b";")
+        if any(not EXTENSION.fullmatch(item) for item in extensions):
+            raise ValueError
+        size = int(number, 16)
         if not size:
             for _ in range(32):
                 trailer = stream.readline(1025)
                 if trailer == b"\r\n":
                     return total
                 if (
-                    not trailer.endswith(b"\r\n")
-                    or b":" not in trailer
+                    not TRAILER.fullmatch(trailer)
+                    or trailer.partition(b":")[0].lower()
+                    in (b"content-length", b"transfer-encoding")
                     or len(trailer) > 1024
                 ):
                     raise ValueError
@@ -73,6 +81,9 @@ class Shop(BaseHTTPRequestHandler):
             return self.send_error(413)
         self.send_response(403 if urlsplit(self.path).path == "/members" else 200)
         self.send_header("X-Shop", "reached")
+        self.send_header(
+            "X-Shop-Target", sha256(self.path.encode("latin1")).hexdigest()
+        )
         self.send_header("X-Shop-Bytes", str(size))
         self.end_headers()
         if self.command != "HEAD":

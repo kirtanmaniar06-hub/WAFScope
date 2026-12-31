@@ -1,6 +1,8 @@
 """WAFScope | Integration tests | Verify request paths, body sizes and firewall decisions."""
 
 import argparse
+from hashlib import sha256
+from urllib.parse import urlencode
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection, HTTPException
@@ -42,6 +44,21 @@ def send(audit, method, path, body=None, extra=None):
         if not tx:
             time.sleep(0.05)
     outcome, rules = classify(res.status, res.getheader("X-Shop") == "reached", tx)
+    if not tx or not isinstance(tx.get("response", {}).get("headers"), dict):
+        return "invalid", rules, res.status, tx
+    if outcome != "invalid":
+        # Compare the proxy's upstream status with independent shop and audit markers.
+        recorded = {k.lower(): v for k, v in tx["response"]["headers"].items()}
+        reached = outcome in ("allowed", "shop-denied")
+        expected = sha256(path.encode("ascii")).hexdigest() if reached else None
+        if (
+            recorded.get("x-lab-upstream") != (str(res.status) if reached else None)
+            or res.getheader("X-Lab-Upstream") != (str(res.status) if reached else None)
+            or recorded.get("x-shop") != ("reached" if reached else None)
+            or recorded.get("x-shop-target") != expected
+            or res.getheader("X-Shop-Target") != expected
+        ):
+            outcome = "invalid"
     request = tx.get("request", {}) if tx else {}
     if request.get("method") != method or request.get("uri") != path:
         outcome = "invalid"
@@ -146,6 +163,39 @@ def main():
             o == "blocked" and "911100" in r,
             f"{o} {s} {r}",
         )
+
+    # 6. Inert code samples exercise detector families without executing code.
+    for family, samples in (
+        ("942", ("SELECT 1 UNION SELECT 2", "SELECT 3 UNION ALL SELECT 4")),
+        (
+            "941",
+            (
+                '<script type="application/json">{}</script>',
+                '<script type="text/plain">sample</script>',
+            ),
+        ),
+    ):
+        for index, sample in enumerate(samples, 1):
+            path = "/search?" + urlencode({"q": sample})
+            o, r, s, _ = send(a.audit, "GET", path)
+            check(
+                f"T6 {family} sample {index}",
+                o == "blocked"
+                and "949110" in r
+                and any(rule.startswith(family) for rule in r),
+                f"{o} {s} {r}",
+            )
+
+    strict = "blocked" if a.level >= 3 else "allowed"
+    for path, expected in (
+        ("/catalog?q=red%20hat&q=blue", strict),
+        ("/caf%C3%A9", strict),
+        ("/catalog//item", "allowed"),
+        ("/catalog%2Fitem", "allowed"),
+        ("/members?next=1", "shop-denied"),
+    ):
+        o, r, s, _ = send(a.audit, "GET", path)
+        check(f"T7 {path}", o == expected, f"{o} {s} {r}")
 
     print(f"PL{a.level}: {len(failed)} failed {failed}")
     sys.exit(1 if failed else 0)

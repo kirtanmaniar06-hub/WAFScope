@@ -48,7 +48,8 @@ class Fidelity(TestCase):
             path.touch()
             response = client.return_value.getresponse.return_value
             response.status = 200
-            headers = {"X-Shop": "reached"}
+            headers = {"X-Shop": "reached", "X-Lab-Upstream": "200",
+                       "X-Shop-Target": suite.sha256(b"/checkout").hexdigest()}
             response.getheader.side_effect = headers.get
             for method, uri, count, expected in [
                 ("GET", "/checkout", "2", "invalid"),
@@ -60,7 +61,7 @@ class Fidelity(TestCase):
                 with self.subTest(method=method, uri=uri, count=count):
                     headers["X-Shop-Bytes"] = count
                     lookup_tx.return_value = {
-                        "response": {"http_code": 200},
+                        "response": {"http_code": 200, "headers": headers},
                         "messages": [],
                         "request": {"uri": uri, "method": method},
                     }

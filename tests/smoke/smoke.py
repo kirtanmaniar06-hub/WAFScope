@@ -48,8 +48,13 @@ def lookup(path, marker, offset, identity=None):
         for line in stream:
             if not line.endswith(b"\n"):
                 break
-            tx = json.loads(line)["transaction"]
-            headers = tx["request"]["headers"]
+            try:
+                tx = json.loads(line)["transaction"]
+                headers = tx["request"]["headers"]
+                if not isinstance(headers, dict):
+                    raise TypeError("invalid headers")
+            except (KeyError, TypeError) as error:
+                raise ValueError("invalid audit record structure") from error
             if any(k.lower() == "x-lab-id" and v == marker for k, v in headers.items()):
                 found.append(tx)
     if len(found) > 1:
@@ -58,9 +63,18 @@ def lookup(path, marker, offset, identity=None):
 
 
 def classify(status, upstream, tx):
-    if not tx or status != tx["response"]["http_code"]:
+    try:
+        if (
+            not tx
+            or status != tx["response"]["http_code"]
+            or not isinstance(tx["messages"], list)
+        ):
+            return "invalid", []
+        rules = sorted({str(m["details"]["ruleId"]) for m in tx["messages"]})
+    except (KeyError, TypeError):
         return "invalid", []
-    rules = sorted({str(m["details"]["ruleId"]) for m in tx["messages"]})
+    if "949110" in rules and (upstream or status != 403):
+        return "invalid", rules
     if upstream:
         return {200: "allowed", 403: "shop-denied"}.get(status, "invalid"), rules
     if status == 403 and "949110" in rules:
