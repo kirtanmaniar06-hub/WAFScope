@@ -10,14 +10,17 @@ import sys
 import time
 import uuid
 
-from tests.smoke.smoke import classify, lookup, verify_level
+from tests.smoke.smoke import checkpoint, classify, lookup, verify_level
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON = {"Content-Type": "application/json"}
 
 
 def send(audit, method, path, body=None, extra=None):
-    marker, offset = uuid.uuid4().hex, audit.stat().st_size
+    marker = uuid.uuid4().hex
+    offset, identity = checkpoint(audit)
+    if isinstance(body, str):
+        body = body.encode("utf-8")
     conn = HTTPConnection("127.0.0.1", 18080, timeout=5)
     headers = {
         "Host": "shop.local",
@@ -35,10 +38,16 @@ def send(audit, method, path, body=None, extra=None):
     deadline = time.monotonic() + 3
     tx = None
     while not tx and time.monotonic() < deadline:
-        tx = lookup(audit, marker, offset)
+        tx = lookup(audit, marker, offset, identity)
         if not tx:
             time.sleep(0.05)
     outcome, rules = classify(res.status, res.getheader("X-Shop") == "reached", tx)
+    request = tx.get("request", {}) if tx else {}
+    if request.get("method") != method or request.get("uri") != path:
+        outcome = "invalid"
+    if method == "POST" and res.status == 200:
+        if res.getheader("X-Shop-Bytes") != str(len(body or b"")):
+            outcome = "invalid"
     return outcome, rules, res.status, tx
 
 
@@ -68,6 +77,22 @@ def post_results(audit, body, head):
     return results
 
 
+def path_matches(path, seen, outcome):
+    return seen == path and outcome in ("allowed", "blocked")
+
+
+def concurrent_count(audit):
+    def one(i):
+        try:
+            outcome, _, _, tx = send(audit, "GET", f"/product/{i}")
+        except (OSError, HTTPException):
+            return False
+        return outcome == "allowed" and tx["request"]["uri"] == f"/product/{i}"
+
+    with ThreadPoolExecutor(10) as pool:
+        return sum(pool.map(one, range(100)))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--level", type=int, choices=range(1, 5), required=True)
@@ -90,15 +115,10 @@ def main():
     path = "/a/../catalog"
     o, r, s, tx = send(a.audit, "GET", path)
     seen = tx and tx["request"]["uri"]
-    check("T2 path fidelity", seen == path, f"logged={seen} {o} {s}")
+    check("T2 path fidelity", path_matches(path, seen, o), f"logged={seen} {o} {s}")
 
     # 3. Concurrent requests keep their own evidence
-    def one(i):
-        o, r, s, tx = send(a.audit, "GET", f"/product/{i}")
-        return o == "allowed" and tx["request"]["uri"] == f"/product/{i}"
-
-    with ThreadPoolExecutor(10) as pool:
-        good = sum(pool.map(one, range(100)))
+    good = concurrent_count(a.audit)
     check("T3 correlation x100", good == 100, f"{good}/100")
 
     # 4. Benign POST bodies are inspected and reach the shop
@@ -109,6 +129,14 @@ def main():
     ]:
         results = post_results(a.audit, body, head)
         check(f"T4 POST {name} x30", results == {200: 30}, dict(results))
+
+    if a.level == 1:
+        for size in (200 * 1024, 1024 * 1024):
+            body = "note=" + "a" * (size - 5)
+            outcome, _, status, _ = send(a.audit, "POST", "/checkout", body, FORM)
+            check(
+                f"T4 body boundary {size}", outcome == "allowed", f"{status} {outcome}"
+            )
 
     # 5. Methods a real shop needs (default CRS policy refuses them)
     for method in ("PUT", "DELETE"):

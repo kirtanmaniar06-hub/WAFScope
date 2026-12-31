@@ -2,6 +2,7 @@
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
+from urllib.parse import urlsplit
 
 LIMIT = 1024 * 1024
 
@@ -70,13 +71,15 @@ class Shop(BaseHTTPRequestHandler):
             return self.send_error(400)
         except OverflowError:
             return self.send_error(413)
-        self.send_response(403 if self.path == "/members" else 200)
+        self.send_response(403 if urlsplit(self.path).path == "/members" else 200)
         self.send_header("X-Shop", "reached")
         self.send_header("X-Shop-Bytes", str(size))
         self.end_headers()
-        self.wfile.write(b"Local shop")
+        if self.command != "HEAD":
+            self.wfile.write(b"Local shop")
 
-    do_GET = do_POST = do_LABCHECK = respond
+    do_GET = do_POST = do_LABCHECK = do_HEAD = respond
+    do_PUT = do_DELETE = do_PATCH = do_OPTIONS = respond
 
 
 if __name__ == "__main__":

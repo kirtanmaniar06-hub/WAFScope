@@ -3,6 +3,7 @@
 import argparse
 from http.client import HTTPConnection, HTTPException
 import json
+import os
 from pathlib import Path
 import time
 import uuid
@@ -21,9 +22,23 @@ CASES = [
 ]
 
 
-def lookup(path, marker, offset):
+def checkpoint(path):
+    stat = path.stat()
+    return stat.st_size, (stat.st_dev, stat.st_ino)
+
+
+def lookup(path, marker, offset, identity=None):
     found = []
-    with path.open("rb") as stream:
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError as error:
+        raise ValueError("audit log truncated or rotated") from error
+    with stream:
+        stat = os.fstat(stream.fileno())
+        if offset > stat.st_size or (
+            identity is not None and identity != (stat.st_dev, stat.st_ino)
+        ):
+            raise ValueError("audit log truncated or rotated")
         # This offset was sampled before sending the marked request. If it
         # splits an earlier record, only that record's suffix can be ignored.
         if offset:
@@ -63,7 +78,7 @@ def verify_level(tx, level):
 
 def check(method, path, audit, level):
     marker = uuid.uuid4().hex
-    offset = audit.stat().st_size
+    offset, identity = checkpoint(audit)
     conn = HTTPConnection("127.0.0.1", 18080, timeout=3)
     try:
         conn.request(
@@ -82,7 +97,7 @@ def check(method, path, audit, level):
         conn.close()
     deadline = time.monotonic() + 3
     while True:
-        tx = lookup(audit, marker, offset)
+        tx = lookup(audit, marker, offset, identity)
         if tx or time.monotonic() >= deadline:
             break
         time.sleep(0.05)

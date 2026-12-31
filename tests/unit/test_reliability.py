@@ -132,3 +132,19 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(conn.getresponse().status, 200)
         slow.sendall(b"b" * 9)
         slow.recv(1024)
+
+    def test_methods_and_members(self):
+        for method in ("GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"):
+            for path, status in (("/profile", 200), ("/members?next=1", 403)):
+                with self.subTest(method=method, path=path):
+                    conn = HTTPConnection(*self.server.server_address, timeout=2)
+                    try:
+                        conn.request(method, path)
+                        response = conn.getresponse()
+                        self.assertEqual(response.status, status)
+                        self.assertEqual(response.getheader("X-Shop"), "reached")
+                        self.assertEqual(
+                            response.read(), b"" if method == "HEAD" else b"Local shop"
+                        )
+                    finally:
+                        conn.close()

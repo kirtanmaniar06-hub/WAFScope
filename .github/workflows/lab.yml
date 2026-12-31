@@ -25,6 +25,7 @@ jobs:
             docker compose up --abort-on-container-exit --exit-code-from smoke
             docker compose down
             docker compose run --rm smoke python -m tests.integration.test_firewall --level "$level"
+            docker compose exec -T waf python -c 'from pathlib import Path; names = {p.name for p in Path("/evidence").iterdir()}; assert "audit.json" in names and names <= {"audit.json", "audit.previous"}, names'
             if [ "$level" = 1 ]; then
               if docker compose run --rm smoke python -m tests.smoke.smoke --level 3 > mismatch.txt 2>&1; then
                 echo "Incorrect level accepted"

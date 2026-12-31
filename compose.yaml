@@ -9,7 +9,14 @@ services:
     network_mode: none
     command: ["python", "/opt/lab/shop.py"]
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:18081/ready', timeout=2)"]
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          with urlopen("http://127.0.0.1:18081/ready", timeout=2) as response:
+              response.read()
       interval: 2s
       retries: 15
   waf:
@@ -19,21 +26,27 @@ services:
         condition: service_healthy
     network_mode: "service:shop"
     volumes: ["audit:/evidence"]
+    tmpfs: ["/tmp"]
     healthcheck:
       test:
         - CMD
         - python
         - -c
         - |
+          from contextlib import closing
           from http.client import HTTPConnection
-          c = HTTPConnection("127.0.0.1", 18080, timeout=2)
-          c.request("GET", "/ready", headers={"Host":"shop.local","User-Agent":"WAFScope/0.1","Accept":"text/plain"})
-          r = c.getresponse()
-          raise SystemExit(0 if r.status == 200 and r.getheader("X-Shop") == "reached" else 1)
-      interval: 5s
+          for port, path, expected in [(18082, "/healthz", 204), (18081, "/ready", 200)]:
+              with closing(HTTPConnection("127.0.0.1", port, timeout=1)) as conn:
+                  conn.request("GET", path)
+                  with conn.getresponse() as response:
+                      response.read()
+                      if response.status != expected:
+                          raise SystemExit(1)
+      start_period: 5s
+      interval: 15s
       timeout: 3s
       retries: 12
-    command: ["python", "/opt/lab/firewall.py", "--level", "${PL:-1}"]
+    command: ["python", "/opt/lab/firewall.py", "--runtime", "/tmp/waf", "--level", "${PL:-1}"]
   smoke:
     working_dir: /opt/lab
     <<: *runtime
