@@ -1,6 +1,6 @@
 # WAFScope | Local lab | Run the shop, firewall and smoke tests on one isolated network.
 x-runtime: &runtime
-  image: wafscope-local:0.1
+  image: ${WAFSCOPE_IMAGE:-wafscope-local:0.1}
   build: .
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]

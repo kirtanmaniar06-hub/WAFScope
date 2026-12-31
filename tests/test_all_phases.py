@@ -1,7 +1,7 @@
 """WAFScope | Three-phase suite | Check request handling, firewall decisions and deployment.
 
 Run from the repository root with python -m unittest tests.test_all_phases -v.
-Set WAFSCOPE_RUN_LIVE=1 to include the three live Docker checks.
+Set WAFSCOPE_RUN_LIVE=1 to include the four live Docker checks.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import threading
 import unittest
 import uuid
 from email.message import Message
+from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
@@ -279,6 +280,9 @@ class Phase1FirewallConfiguration(unittest.TestCase):
     def test_generates_modsecurity_and_nginx_config_for_valid_level(self):
         old_cwd = Path.cwd()
         self.addCleanup(os.chdir, old_cwd)
+        os.chdir(self.temp.name)
+        self.enterContext(patch.object(firewall.subprocess, "run"))
+        self.enterContext(patch.object(firewall, "check_listeners"))
         with patch.object(firewall, "rotate_audit"), patch.object(
             firewall.os, "execl"
         ) as execl:
@@ -453,7 +457,12 @@ class Phase2DecisionAndPolicy(unittest.TestCase):
              patch.object(integration, "HTTPConnection") as client:
             response = client.return_value.getresponse.return_value
             response.status = 200
-            response.getheader.return_value = "reached"
+            receipt = {
+                "X-Shop": "reached", "X-Lab-Upstream": "200",
+                "X-Shop-Target": sha256(b"/ready").hexdigest(),
+            }
+            tx["response"]["headers"] = receipt
+            response.getheader.side_effect = receipt.get
             response.read.return_value = b""
             outcome, _, _, _ = integration.send(Path("audit"), "GET", "/ready")
             self.assertEqual(outcome, "invalid")
@@ -465,9 +474,13 @@ class Phase2DecisionAndPolicy(unittest.TestCase):
              patch.object(integration, "HTTPConnection") as client:
             response = client.return_value.getresponse.return_value
             response.status = 200
-            response.getheader.side_effect = lambda key: {
-                "X-Shop": "reached", "X-Shop-Bytes": "2"
-            }.get(key)
+            receipt = {
+                "X-Shop": "reached", "X-Shop-Bytes": "2",
+                "X-Lab-Upstream": "200",
+                "X-Shop-Target": sha256(b"/checkout").hexdigest(),
+            }
+            tx["response"]["headers"] = receipt
+            response.getheader.side_effect = receipt.get
             response.read.return_value = b""
             outcome, _, _, _ = integration.send(
                 Path("audit"), "POST", "/checkout", "é"
@@ -481,9 +494,13 @@ class Phase2DecisionAndPolicy(unittest.TestCase):
              patch.object(integration, "HTTPConnection") as client:
             response = client.return_value.getresponse.return_value
             response.status = 200
-            response.getheader.side_effect = lambda key: {
-                "X-Shop": "reached", "X-Shop-Bytes": "1"
-            }.get(key)
+            receipt = {
+                "X-Shop": "reached", "X-Shop-Bytes": "1",
+                "X-Lab-Upstream": "200",
+                "X-Shop-Target": sha256(b"/checkout").hexdigest(),
+            }
+            tx["response"]["headers"] = receipt
+            response.getheader.side_effect = receipt.get
             response.read.return_value = b""
             outcome, _, _, _ = integration.send(
                 Path("audit"), "POST", "/checkout", "é"
@@ -583,11 +600,14 @@ class Phase3LiveCompose(unittest.TestCase):
         # Isolate containers and volumes from any existing developer session.
         self.compose = ["docker", "compose", "-p", "wafscope-test-" + uuid.uuid4().hex]
 
-    def run_compose(self, *args):
-        subprocess.run(
+        self.env = {**os.environ, "PL": "1", "WAFSCOPE_IMAGE": self.compose[-1] + ":local"}
+
+    def run_compose(self, *args, capture=False):
+        return subprocess.run(
             [*self.compose, *args],
             cwd=REPO_ROOT,
-            env={**os.environ, "PL": "1"},
+            env=self.env,
+            stdout=subprocess.PIPE if capture else None,
             timeout=900,
             check=True,
         )
@@ -601,10 +621,32 @@ class Phase3LiveCompose(unittest.TestCase):
     def test_full_lab_smoke_at_pl1(self):
         self.addCleanup(
             subprocess.run, [*self.compose, "down", "-v"],
-            cwd=REPO_ROOT, check=True, timeout=120
+            cwd=REPO_ROOT, env=self.env, check=True, timeout=120
         )
         self.run_compose("up", "--build", "--abort-on-container-exit",
                          "--exit-code-from", "smoke")
+
+
+    def test_recovery_and_rotation(self):
+        # Only operate on the unique project created by this test.
+        self.addCleanup(self.run_compose, "down", "-v")
+        self.run_compose("build", "shop")
+        up = ("up", "-d", "--wait", "--wait-timeout", "90", "shop", "waf")
+        self.run_compose(*up)
+        self.run_compose("run", "--rm", "--no-deps", "smoke")
+        for action in (("kill", "-s", "SIGKILL", "waf"), ("stop", "waf", "shop")):
+            before = self.run_compose(
+                "exec", "-T", "waf", "cat", "/evidence/audit.json", capture=True
+            ).stdout
+            self.assertEqual(len(before.splitlines()), len(smoke.CASES) + 1)
+            self.run_compose(*action)
+            self.run_compose(*up)
+            previous = self.run_compose(
+                "exec", "-T", "waf", "cat", "/evidence/audit.previous", capture=True
+            ).stdout
+            self.assertEqual(sha256(before).digest(), sha256(previous).digest())
+            self.run_compose("exec", "-T", "waf", "test", "!", "-s", "/evidence/audit.json")
+            self.run_compose("run", "--rm", "--no-deps", "smoke")
 
 
 if __name__ == "__main__":
