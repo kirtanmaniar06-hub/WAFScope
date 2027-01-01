@@ -18,6 +18,13 @@ def probe():
     log = Path("/evidence/audit.json")
     wait_ready(log, 1)
     results = {}
+    policy = [Path("/etc/modsecurity/crs/crs-setup.conf"),
+              *Path("/usr/share/modsecurity-crs/rules").glob("*901*.conf")]
+    import sys
+    for source in policy:
+        for line in source.read_text().splitlines():
+            if "allowed_methods=" in line.lower():
+                print("METHOD POLICY", source.name, line.strip(), file=sys.stderr)
 
     def check(ids, ok, detail):
         for key in ids.split():
@@ -39,7 +46,7 @@ def probe():
         ids = f"HTTP-{i:03}"
         if i == 8:
             ids += " DEC-005 SEC-013 SEC-014 RUN-003"
-        request(ids, method, "/cart", "blocked")
+        request(ids, method, "/cart", "allowed" if method == "OPTIONS" else "blocked")
     request("DEC-004 RUN-018", "GET", "/members?next=1", "shop-denied")
     for ids, path in [
         ("HTTP-009 RUN-006", "/catalog?a=2&a=1"),
@@ -82,6 +89,15 @@ def probe():
                 check(key, ok, seen)
         except Exception as exc:
             check(key, False, str(exc))
+    from wafscope.runner import bundled, ready, measure
+    config = ready(1)
+    blocked = []
+    for case in bundled()[0].cases:
+        if case.source == "policy-controls-v1" and case.split == "tuning":
+            observation = measure(case, uuid.uuid4().hex, config)
+            if observation.outcome == "blocked" and observation.upstream is None:
+                blocked.append(case.id)
+    check("RUN-002", len(blocked) > 0, f"{len(blocked)} blocked inert controls, no upstream")
     print(json.dumps(results))
 
 
@@ -102,6 +118,18 @@ class LiveChecklist(unittest.TestCase):
         up = ("up", "-d", "--wait", "shop", "waf")
         compose(*up)
         run = ("run", "--rm", "--no-deps", "-T", "--entrypoint", "python", "runner")
+        for service in ("shop", "waf"):
+            info = json.loads(subprocess.check_output(
+                ["docker", "inspect", compose("ps", "-q", service).strip()]))[0]
+            host = info["HostConfig"]
+            self.assertEqual(info["Config"]["User"], "10001:10001")
+            self.assertIn("ALL", [v.upper() for v in host["CapDrop"]])
+            self.assertFalse(host["PortBindings"])
+            if service == "shop":
+                shop_id = info["Id"]
+                self.assertEqual(host["NetworkMode"], "none")
+            else:
+                self.assertEqual(host["NetworkMode"], "container:" + shop_id)
         results = json.loads(compose(*run, "-c", "from tests.test_checklist_live import probe; probe()"))
         print("CHECKLIST", json.dumps(results), flush=True)
         compose("kill", "-s", "SIGKILL", "waf")
@@ -115,3 +143,20 @@ class LiveChecklist(unittest.TestCase):
         compose("--profile", "evaluation", "down", "-v")
         self.assertFalse(compose("ps", "-aq").strip())
         self.assertTrue(all(value[0] for value in results.values()), results)
+
+
+class HostCapability(unittest.TestCase):
+    def test_directory_symlink_capability(self):
+        from pathlib import Path
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / 'link'
+            target = Path(tmp) / 'directory'
+            target.mkdir()
+            try:
+                link.symlink_to(target, target_is_directory=True)
+            except OSError as error:
+                if os.name == 'nt' and getattr(error, 'winerror', 0) == 1314:
+                    self.skipTest('Windows runner lacks symlink permission')
+                raise
+            self.assertTrue(link.samefile(target))
