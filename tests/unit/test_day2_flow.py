@@ -86,3 +86,42 @@ class Day2Flow(unittest.TestCase):
     def test_unknown_dataset_never_sends(self):
         self.call("run", "--dataset", "999", expected=2)
         self.send.assert_not_called()
+
+    def test_security_label_needs_provenance_and_explicit_class(self):
+        args = ("datasets", "import", "--har", str(self.har), "--confirm", "--label", "security")
+        self.call(*args, expected=2)
+        self.call(*args, "--category", "sqli", expected=2)
+
+    def test_doctor_accepts_writable_new_database(self):
+        result = self.call("doctor", "--offline")
+        self.assertEqual(result["checks"]["database"]["status"], "ok")
+        self.assertTrue(self.db.exists())
+
+    @unittest.skipUnless(os.name == "posix", "Linux Compose writer lock")
+    def test_all_pairs_excluded_is_incomplete(self):
+        did = self.register()
+        with patch.object(runner, "measure_overhead", return_value={
+            "warmup": 5, "repetitions": 20, "valid_pairs": 0, "excluded_pairs": 20,
+            "median_paired_overhead_ms": None,
+        }):
+            run = self.call("run", "--dataset", did, "--latency", "--level", "1", expected=2)
+        self.assertEqual(run["status"], "incomplete")
+        self.assertIsNone(run["paired_latency"]["median_paired_overhead_ms"])
+
+    @unittest.skipUnless(os.name == "posix", "Linux Compose writer lock")
+    def test_recover_then_refuse_regression_gate_on_incomplete_history(self):
+        did = self.register()
+        completed = self.call("run", "--dataset", did, "--level", "1")
+        db = connect(self.db)
+        self.addCleanup(db.close)
+        with db:
+            abandoned = db.execute(
+                """INSERT INTO runs(dataset_id,config_id,status,effective_settings)
+                   SELECT dataset_id,config_id,'running',effective_settings FROM runs
+                   WHERE run_id=?""", (completed["run_id"],)
+            ).lastrowid
+        next_run = self.call("run", "--dataset", did, "--level", "1")
+        comparison = self.call("compare", "--base", str(abandoned), "--candidate",
+                               str(next_run["run_id"]), "--fail-on-regression", expected=2)
+        self.assertEqual(comparison["validity"]["mode"], "descriptive")
+        self.assertEqual(comparison["base"]["status"], "incomplete")

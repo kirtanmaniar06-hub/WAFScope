@@ -2,9 +2,9 @@
 
 from collections import Counter
 import json
-from .latency import paired_summary
 from typing import Any
 
+from .latency import paired_summary
 from .metrics import role, summarize
 
 CONFIG_SETTINGS = (

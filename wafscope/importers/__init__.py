@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import asdict, dataclass
+import re
 from typing import Iterable
 
 from ..database import save_dataset
@@ -102,6 +103,7 @@ def register_import(
     operation: str = "browsing",
     split: str = "tuning",
     reconstruct_get: bool = False,
+    provenance: str | None = None,
     license_id: str = "NOASSERTION",
 ):
     """Register a confirmed preview into SQLite without overwriting existing versions."""
@@ -117,6 +119,13 @@ def register_import(
         raise ValueError("Reserved dataset name")
     if label == "security" and not category:
         raise ValueError("Reviewed security imports require an explicit category")
+    if label == "security":
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}", provenance or ""):
+            raise ValueError("Supply a reviewed fixture reference with --provenance")
+        if license_id.strip().upper() in {"", "NOASSERTION", "NONE"}:
+            raise ValueError("Supply the approved fixture license with --license")
+    elif provenance is not None:
+        raise ValueError("Fixture provenance applies only to reviewed security labels")
     if reconstruct_get and (preview.source_format != "access-log" or label != "benign"):
         raise ValueError("GET reconstruction requires a benign Combined Log")
     expected = "allowed" if label == "benign" else "blocked"
@@ -133,6 +142,9 @@ def register_import(
                 raise ValueError("Only GET-only logs can be reconstructed. Separate other methods first.")
         elif rec.completeness != "complete":
             raise ValueError(f"record {rec.id} is incomplete/partial and cannot be registered as a complete case")
+        source_id = "reconstructed-log-get-v1" if reconstruct_get else rec.source
+        if provenance:
+            source_id = f"reviewed-har-{provenance}"
         rows.append(
             {
                 "id": rec.id,
@@ -144,7 +156,7 @@ def register_import(
                 "headers": rec.headers,
                 "body": rec.body,
                 "expected": expected,
-                "source": "reconstructed-log-get-v1" if reconstruct_get else rec.source,
+                "source": source_id,
                 "split": split,
                 "completeness": "complete",
             }

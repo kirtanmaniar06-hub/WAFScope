@@ -21,3 +21,8 @@ docs/retest.txt
 .coverage
 audit.previous
 /runtime/
+
+# Local CLI inputs and reports
+/samples/
+/run*.csv
+/run*.json

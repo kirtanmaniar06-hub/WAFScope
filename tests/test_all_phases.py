@@ -671,9 +671,15 @@ class Phase3LiveCompose(unittest.TestCase):
             'localhost - - [date] "GET /catalog HTTP/1.1" 200 1 "-" "-"\n'
         )
 
+        # Bind only synthetic files. TemporaryDirectory itself is private to the host user.
+        mounts = []
+        for fixture in sorted(inputs.iterdir()):
+            fixture.chmod(0o644)
+            mounts.extend(["-v", f"{fixture}:/inputs/{fixture.name}:ro"])
+
         def command(*args):
             result = self.run_compose(
-                "run", "--rm", "--no-deps", "-T", "-v", f"{inputs}:/inputs:ro",
+                "run", "--rm", "--no-deps", "-T", *mounts,
                 "--entrypoint", "python", "runner", "-m", "wafscope", *args, capture=True,
             ).stdout.decode()
             self.assertNotIn("PRIVATE", result)
@@ -681,6 +687,7 @@ class Phase3LiveCompose(unittest.TestCase):
 
         up = ("up", "-d", "--wait", "shop", "waf")
         self.run_compose(*up)
+        self.assertEqual(command("doctor")["status"], "ok")
         self.assertEqual(command("datasets", "validate", "datasets/default.jsonl",
                                  "--manifest", "datasets/manifest.json")["record_count"], 400)
         for kind, filename, flags in [
@@ -696,6 +703,17 @@ class Phase3LiveCompose(unittest.TestCase):
             rid = str(run["run_id"])
             self.assertEqual(command("export", "--run", rid, "--format", "json"), run)
             self.assertIn("case_id", command("export", "--run", rid, "--format", "csv"))
+
+        # Model v1 on a separate copy in this disposable project's history volume.
+        self.run_compose(
+            "run", "--rm", "--no-deps", "--entrypoint", "python", "runner", "-c",
+            "import sqlite3; src=sqlite3.connect('/history/history.sqlite'); "
+            "dst=sqlite3.connect('/history/legacy.sqlite'); src.backup(dst); "
+            "dst.executescript('DROP TABLE latency_runs; PRAGMA user_version=1;'); "
+            "dst.close(); src.close()",
+        )
+        legacy = command("report", "--run", rid, "--db", "/history/legacy.sqlite")
+        self.assertEqual(legacy, run | {"paired_latency": None})
 
         ids = []
         for level in ("1", "2", "3"):

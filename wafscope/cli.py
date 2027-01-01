@@ -82,22 +82,17 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     }
     try:
         db_path = Path(args.db)
-        if db_path.exists():
-            with closing(connect(db_path)) as db:
-                schema_ver = db.execute("PRAGMA user_version").fetchone()[0]
-                integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
-            checks["database"] = {
-                "status": "ok" if integrity == "ok" and schema_ver == 2 else "error",
-                "path": str(db_path),
-                "schema_version": schema_ver,
-                "integrity": integrity,
-            }
-        else:
-            checks["database"] = {
-                "status": "missing",
-                "path": str(db_path),
-                "detail": "Database file does not exist yet; it will be created on first run.",
-            }
+        with closing(connect(db_path)) as db:
+            schema_ver = db.execute("PRAGMA user_version").fetchone()[0]
+            integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
+            db.execute("BEGIN IMMEDIATE")
+            db.rollback()
+        checks["database"] = {
+            "status": "ok" if integrity == "ok" and schema_ver == 2 else "error",
+            "path": str(db_path),
+            "schema_version": schema_ver,
+            "integrity": integrity,
+        }
     except (sqlite3.Error, ValueError, OSError) as exc:
         checks["database"] = {"status": "error", "detail": str(exc)}
 
@@ -182,6 +177,7 @@ def _cmd_datasets_import(args: argparse.Namespace) -> int:
             split=args.split,
             license_id=args.license,
             reconstruct_get=args.reconstruct_get,
+            provenance=args.provenance,
         )
     _emit_json({"dataset_id": did, "manifest": manifest, "preview": preview.summary()})
     return 0
@@ -327,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--category")
     p_imp.add_argument("--operation", default="browsing")
     p_imp.add_argument("--split", choices=("tuning", "evaluation"), default="tuning")
+    p_imp.add_argument("--provenance", help="Reviewed fixture reference without private details")
     p_imp.add_argument("--license", default="NOASSERTION")
     p_imp.set_defaults(func=_cmd_datasets_import)
 
@@ -373,6 +370,6 @@ def main(argv: list[str] | None = None) -> int:
         print("Evaluation interrupted" if isinstance(exc, KeyboardInterrupt)
               else "Another evaluation owns the history volume", file=sys.stderr)
         return 2
-    except (ValueError, KeyError, RuntimeError, OSError, HTTPException, sqlite3.Error) as exc:
+    except (ValueError, KeyError, RuntimeError, OSError, HTTPException, sqlite3.Error, OverflowError) as exc:
         print(f"WAFScope error: {exc}", file=sys.stderr)
         return 2
