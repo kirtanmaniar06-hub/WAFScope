@@ -76,6 +76,7 @@ def summarize(rows):
         detection_rate=ratio(tp, tp + fn),
         false_negative_rate=ratio(fn, tp + fn),
         false_positive_rate=ratio(fp, tn + fp),
+        f1=ratio(2 * tp, 2 * tp + fp + fn) if tp + fn else None,
         precision=ratio(tp, tp + fp) if tp + fn else None,
         evidence_completeness=ratio(total - counts["invalid"], total),
         controls=breakdown(controls),

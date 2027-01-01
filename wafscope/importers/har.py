@@ -79,6 +79,10 @@ def import_har(path: str | Path) -> ImportPreview:
             if not isinstance(entry, dict) or not isinstance(entry.get("request"), dict):
                 raise ValueError("malformed_entry")
             req = entry["request"]
+            response = entry.get("response")
+            status = response.get("status") if isinstance(response, dict) else None
+            if type(status) is not int or not 100 <= status <= 599:
+                status = None
             method = str(req.get("method", "")).upper()
             if method not in METHODS:
                 raise ValueError("unsupported_method")
@@ -113,6 +117,7 @@ def import_har(path: str | Path) -> ImportPreview:
                     label=None,
                     expected=None,
                     sanitized_fields=redacted,
+                    original_status=status,
                 )
             )
         except (UnicodeError, RecursionError):

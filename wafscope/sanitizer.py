@@ -72,6 +72,7 @@ def sanitize_headers(raw_headers: Iterable[dict[str, Any]] | dict[str, Any]) -> 
             if isinstance(entry, dict) and "name" in entry and "value" in entry:
                 items.append((str(entry["name"]), str(entry["value"])))
 
+    seen = set()
     clean: dict[str, str] = {}
     redacted: list[str] = []
     for key, value in items:
@@ -82,6 +83,9 @@ def sanitize_headers(raw_headers: Iterable[dict[str, Any]] | dict[str, Any]) -> 
         name = key.strip().title()
         if name not in ALLOW_HEADERS:
             continue
+        if name in seen:
+            raise ValueError("duplicate_header")
+        seen.add(name)
         val = value.strip()
         if name == "Content-Type":
             val = val.split(";", 1)[0].strip().lower()
@@ -97,9 +101,14 @@ def sanitize_query(query: str) -> tuple[str, list[str]]:
     """Remove sensitive query parameters and external redirect values."""
     if not query:
         return "", []
+    if re.search(r"%(?![0-9A-Fa-f]{2})", query):
+        raise ValueError("invalid_percent_encoding")
     kept: list[tuple[str, str]] = []
     redacted: list[str] = []
-    for key, val in parse_qsl(query, keep_blank_values=True, max_num_fields=1024):
+    for key, val in parse_qsl(query, keep_blank_values=True, max_num_fields=1024, errors="strict"):
+        # Never persist ambiguous names that require more than one decoding pass.
+        if re.search(r"%[a-fA-F0-9]{2}", key):
+            raise ValueError("ambiguous_encoded_key")
         if is_sensitive_key(key) or _is_external_redirect(key, val):
             redacted.append(key.lower())
             continue
@@ -111,7 +120,18 @@ def sanitize_target(raw_url: str) -> tuple[str, list[str]]:
     """Strip scheme/host/port/fragment and sanitize query parameters to origin-form."""
     if not isinstance(raw_url, str) or not raw_url.strip():
         raise ValueError("empty_target")
-    parts = urlsplit(raw_url.strip())
+    if (raw_url.startswith("//") or "\\" in raw_url
+            or re.search(r"[\x00-\x1f\x7f]|%(?![a-fA-F0-9]{2})", raw_url)):
+        raise ValueError("unsafe_target")
+    parts = urlsplit(raw_url)
+    if not parts.scheme and not raw_url.startswith("/"):
+        raise ValueError("unsafe_target")
+    if any(c.isspace() for c in parts.netloc):
+        raise ValueError("invalid_host")
+    try:
+        _ = parts.port
+    except ValueError:
+        raise ValueError("invalid_port") from None
     if parts.scheme and (parts.scheme.lower() not in ("http", "https") or not parts.hostname):
         raise ValueError("unsafe_target")
     raw_path = parts.path or "/"
@@ -130,17 +150,19 @@ def sanitize_target(raw_url: str) -> tuple[str, list[str]]:
     return target, redacted
 
 
-def _scrub_json(value: Any, redacted: list[str]) -> Any:
+def _scrub_json(value: Any, redacted: list[str], depth: int = 0) -> Any:
+    if depth > 64:
+        raise ValueError("json_too_deep")
     if isinstance(value, dict):
         cleaned = {}
         for key, item in value.items():
             if is_sensitive_key(key) or _is_external_redirect(key, item):
                 redacted.append(key.lower())
                 continue
-            cleaned[key] = _scrub_json(item, redacted)
+            cleaned[key] = _scrub_json(item, redacted, depth + 1)
         return cleaned
     if isinstance(value, list):
-        return [_scrub_json(item, redacted) for item in value]
+        return [_scrub_json(item, redacted, depth + 1) for item in value]
     return value
 
 

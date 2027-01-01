@@ -90,6 +90,12 @@ Run the returned dataset ID as above. See [import policy](imports.md) for privac
 
 ## Safety of exports
 
+For `--output`, both formats use a temporary file in the destination directory
+and replace the destination only after a successful flush. Shell redirection
+opens the file before the CLI starts. Use a new filename for redirected output.
+CSV cells are checked for formula prefixes after leading spaces and control
+characters. Keep the output separate from the history database.
+
 - JSON exports emit run metadata, metrics, breakdowns and top false-positive rule IDs.
 - CSV exports neutralize spreadsheet formula injection by prefixing values starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`.
 - Raw imported request bodies and headers are omitted from CSV exports.

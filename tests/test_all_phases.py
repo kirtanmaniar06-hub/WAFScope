@@ -668,7 +668,7 @@ class Phase3LiveCompose(unittest.TestCase):
         request = {"method": "GET", "url": "https://shop.invalid/cart?csrf_token=PRIVATE"}
         (inputs / "cart.har").write_text(json.dumps({"log": {"entries": [{"request": request}]}}))
         (inputs / "catalog.log").write_text(
-            'localhost - - [date] "GET /catalog HTTP/1.1" 200 1 "-" "-"\n'
+            'localhost - - [01/Jan/2027:10:00:00 +0000] "GET /catalog HTTP/1.1" 200 1 "-" "-"\n'
         )
 
         # Bind only synthetic files. TemporaryDirectory itself is private to the host user.

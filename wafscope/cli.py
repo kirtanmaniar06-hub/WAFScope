@@ -8,8 +8,10 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
+import tempfile
 from typing import Any
 
 from .compare import compare_runs
@@ -48,15 +50,37 @@ def sanitize_csv_cell(value: Any) -> str:
     if value is None:
         return ""
     text = str(value)
-    if text and text[0] in _FORMULA_PREFIXES:
+    stripped = re.sub(r"^[\s\x00-\x1f]+", "", text)
+    if text.startswith(("\t", "\r", "\n")) or stripped.startswith(_FORMULA_PREFIXES):
         return "'" + text
     return text
+
+
+def _atomic_write(output: str, text: str) -> None:
+    """Publish only a fully written file, even when replacing a previous export."""
+    destination = Path(output)
+    fd, temp = tempfile.mkstemp(dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, destination)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+
+
+def _level() -> int:
+    value = os.environ.get("PL", "1")
+    if value not in ("1", "2", "3", "4"):
+        raise ValueError("PL must be an integer from 1 to 4")
+    return int(value)
 
 
 def _emit_json(payload: Any, output: str | None = None) -> None:
     text = json.dumps(payload, indent=2)
     if output:
-        Path(output).write_text(text + "\n", encoding="utf-8")
+        _atomic_write(output, text + "\n")
     else:
         print(text)
 
@@ -118,7 +142,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             with audit.open("rb") as stream:
                 stream.read(1)
             checks["audit_log"] = {"status": "ok"}
-            config = ready(int(os.environ.get("PL", "1")))
+            config = ready(_level())
             checks["configuration"] = {"status": "ok", "level": config.level,
                                        "rendered_hash": config.rendered_hash}
         except (OSError, ValueError, HTTPException, KeyError, RuntimeError) as exc:
@@ -184,7 +208,7 @@ def _cmd_datasets_import(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    level = args.level if args.level is not None else int(os.environ.get("PL", "1"))
+    level = args.level if args.level is not None else _level()
     with writer(args.db) as db:
         result = evaluate(db, level, args.split, dataset=args.dataset, latency=args.latency)
     _emit_json(result)
@@ -276,13 +300,15 @@ def _export_csv(db, run_id: int) -> str:
 
 
 def _cmd_export(args: argparse.Namespace) -> int:
+    if args.output and Path(args.output).resolve() == Path(args.db).resolve():
+        raise ValueError("Choose an export path separate from the history database")
     with closing(connect(args.db)) as db:
         if args.format == "json":
             _emit_json(report(db, args.run), args.output)
         else:
             csv_text = _export_csv(db, args.run)
             if args.output:
-                Path(args.output).write_text(csv_text, encoding="utf-8", newline="")
+                _atomic_write(args.output, csv_text)
             else:
                 sys.stdout.write(csv_text)
     return 0
