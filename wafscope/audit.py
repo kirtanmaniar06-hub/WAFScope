@@ -9,6 +9,28 @@ def checkpoint(path):
     return stat.st_size, (stat.st_dev, stat.st_ino)
 
 
+def decode_record(line):
+    """CRS may log a byte-limited excerpt ending inside a UTF-8 character."""
+    try:
+        return json.loads(line)
+    except UnicodeDecodeError:
+        record = json.loads(line.decode("utf-8", errors="surrogateescape"))
+        # Omit only the unscored match text. Validate every remaining field strictly.
+        try:
+            for message in record["transaction"]["messages"]:
+                details = message["details"]
+                value = details.get("data")
+                if isinstance(value, str):
+                    try:
+                        value.encode("utf-8")
+                    except UnicodeEncodeError:
+                        del details["data"]
+            json.dumps(record, ensure_ascii=False).encode("utf-8")
+        except (KeyError, TypeError, AttributeError, UnicodeError) as error:
+            raise ValueError("invalid UTF-8 in audit evidence") from error
+        return record
+
+
 def lookup(path, marker, offset, identity=None):
     found = []
     try:
@@ -31,7 +53,7 @@ def lookup(path, marker, offset, identity=None):
             if not line.endswith(b"\n"):
                 break
             try:
-                tx = json.loads(line)["transaction"]
+                tx = decode_record(line)["transaction"]
                 headers = tx["request"]["headers"]
                 if not isinstance(headers, dict):
                     raise TypeError("invalid headers")

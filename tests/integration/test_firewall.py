@@ -1,7 +1,6 @@
 """WAFScope | Integration tests | Verify request paths, body sizes and firewall decisions."""
 
 import argparse
-from hashlib import sha256
 from urllib.parse import urlencode
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +12,7 @@ import time
 import uuid
 
 from wafscope.audit import checkpoint, lookup, verify_level
-from wafscope.classifier import classify
+from wafscope.classifier import receipt
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON = {"Content-Type": "application/json"}
@@ -44,28 +43,7 @@ def send(audit, method, path, body=None, extra=None):
         tx = lookup(audit, marker, offset, identity)
         if not tx:
             time.sleep(0.05)
-    outcome, rules = classify(res.status, res.getheader("X-Shop") == "reached", tx)
-    if not tx or not isinstance(tx.get("response", {}).get("headers"), dict):
-        return "invalid", rules, res.status, tx
-    if outcome != "invalid":
-        # Compare the proxy's upstream status with independent shop and audit markers.
-        recorded = {k.lower(): v for k, v in tx["response"]["headers"].items()}
-        reached = outcome in ("allowed", "shop-denied")
-        expected = sha256(path.encode("ascii")).hexdigest() if reached else None
-        if (
-            recorded.get("x-lab-upstream") != (str(res.status) if reached else None)
-            or res.getheader("X-Lab-Upstream") != (str(res.status) if reached else None)
-            or recorded.get("x-shop") != ("reached" if reached else None)
-            or recorded.get("x-shop-target") != expected
-            or res.getheader("X-Shop-Target") != expected
-        ):
-            outcome = "invalid"
-    request = tx.get("request", {}) if tx else {}
-    if request.get("method") != method or request.get("uri") != path:
-        outcome = "invalid"
-    if method == "POST" and res.status == 200:
-        if res.getheader("X-Shop-Bytes") != str(len(body or b"")):
-            outcome = "invalid"
+    outcome, rules = receipt(res, tx, method, path, body)
     return outcome, rules, res.status, tx
 
 
