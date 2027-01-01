@@ -660,6 +660,63 @@ class Phase3LiveCompose(unittest.TestCase):
         ).stdout
         self.assertEqual(json.loads(saved), first)
 
+    def test_day2_cli_workflow(self):
+        """Exercise the public CLI in a disposable project, including a cold restart."""
+        self.addCleanup(self.run_compose, "--profile", "evaluation", "down", "-v")
+        self.run_compose("build", "shop")
+        inputs = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        request = {"method": "GET", "url": "https://shop.invalid/cart?csrf_token=PRIVATE"}
+        (inputs / "cart.har").write_text(json.dumps({"log": {"entries": [{"request": request}]}}))
+        (inputs / "catalog.log").write_text(
+            'localhost - - [date] "GET /catalog HTTP/1.1" 200 1 "-" "-"\n'
+        )
+
+        def command(*args):
+            result = self.run_compose(
+                "run", "--rm", "--no-deps", "-T", "-v", f"{inputs}:/inputs:ro",
+                "--entrypoint", "python", "runner", "-m", "wafscope", *args, capture=True,
+            ).stdout.decode()
+            self.assertNotIn("PRIVATE", result)
+            return result if args[-1] == "csv" else json.loads(result)
+
+        up = ("up", "-d", "--wait", "shop", "waf")
+        self.run_compose(*up)
+        self.assertEqual(command("datasets", "validate", "datasets/default.jsonl",
+                                 "--manifest", "datasets/manifest.json")["record_count"], 400)
+        for kind, filename, flags in [
+            ("--har", "cart.har", []),
+            ("--log", "catalog.log", ["--reconstruct-get"]),
+        ]:
+            args = ("datasets", "import", kind, "/inputs/" + filename)
+            self.assertEqual(command(*args, "--dry-run")["accepted"], 1)
+            data = command(*args, "--confirm", "--label", "benign", "--name", filename, *flags)
+            run = command("run", "--dataset", str(data["dataset_id"]), "--latency")
+            self.assertEqual(run["tn"], 1)
+            self.assertEqual(run["paired_latency"]["valid_pairs"], 20)
+            rid = str(run["run_id"])
+            self.assertEqual(command("export", "--run", rid, "--format", "json"), run)
+            self.assertIn("case_id", command("export", "--run", rid, "--format", "csv"))
+
+        ids = []
+        for level in ("1", "2", "3"):
+            self.env["PL"] = level
+            self.run_compose(*up)
+            self.assertEqual(command("doctor")["status"], "ok")
+            report = command("run", "--latency")
+            self.assertEqual(report["completed"], 320)
+            self.assertGreater(report["paired_latency"]["valid_pairs"], 0)
+            ids.append(str(report["run_id"]))
+            print("Verified tuning", level, report["fp"], report["paired_latency"], flush=True)
+
+        self.run_compose("down")
+        self.run_compose(*up)
+        self.assertEqual(len(command("history")), 5)
+        self.assertEqual(command("report", "--run", rid), run)
+        diff = command("compare", "--base", ids[0], "--candidate", ids[2])
+        self.assertEqual(diff["validity"]["mode"], "comparable")
+        self.assertTrue(diff["cases"]["new_false_positives"])
+        self.assertIsNotNone(diff["metric_deltas"]["median_paired_overhead_ms"]["delta"])
+
     def test_recovery_and_rotation(self):
         # Only operate on the unique project created by this test.
         self.addCleanup(self.run_compose, "down", "-v")

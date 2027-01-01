@@ -18,7 +18,7 @@ from .datasets import load_dataset
 from .importers import register_import
 from .importers.access_log import import_access_log
 from .importers.har import import_har
-from .runner import AUDIT, HISTORY, bundled, evaluate, report
+from .runner import AUDIT, HISTORY, bundled, evaluate, report, writer, ready
 
 DEFAULT_DB = HISTORY / "history.sqlite"
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -116,10 +116,19 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if not args.offline:
         checks["shop"] = _check_http_ready(18081, "/ready", 200)
         checks["waf_health"] = _check_http_ready(18082, "/healthz", 204)
-        checks["audit_log"] = {
-            "status": "ok" if Path(args.audit).is_file() else "unavailable",
-            "path": str(args.audit),
-        }
+        try:
+            audit = Path(args.audit)
+            if not audit.is_file() or audit.resolve() != AUDIT.resolve():
+                raise ValueError("Expected the mounted lab audit file")
+            with audit.open("rb") as stream:
+                stream.read(1)
+            checks["audit_log"] = {"status": "ok"}
+            config = ready(int(os.environ.get("PL", "1")))
+            checks["configuration"] = {"status": "ok", "level": config.level,
+                                       "rendered_hash": config.rendered_hash}
+        except (OSError, ValueError, HTTPException, KeyError, RuntimeError) as exc:
+            checks.setdefault("audit_log", {"status": "unavailable"})
+            checks["configuration"] = {"status": "error", "detail": str(exc)}
 
     ok = all(item["status"] == "ok" for item in checks.values())
     _emit_json({"status": "ok" if ok else "degraded", "checks": checks})
@@ -172,18 +181,16 @@ def _cmd_datasets_import(args: argparse.Namespace) -> int:
             operation=args.operation,
             split=args.split,
             license_id=args.license,
+            reconstruct_get=args.reconstruct_get,
         )
     _emit_json({"dataset_id": did, "manifest": manifest, "preview": preview.summary()})
     return 0
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
-    if args.dataset not in ("default", "wafscope-shop"):
-        print("Only the bundled 'default' dataset is supported by live replay", file=sys.stderr)
-        return 2
     level = args.level if args.level is not None else int(os.environ.get("PL", "1"))
-    with closing(connect(args.db)) as db:
-        result = evaluate(db, level, args.split)
+    with writer(args.db) as db:
+        result = evaluate(db, level, args.split, dataset=args.dataset, latency=args.latency)
     _emit_json(result)
     return 0 if result["status"] == "completed" else 2
 
@@ -215,6 +222,8 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         diff = compare_runs(db, args.base, args.candidate)
     _emit_json(diff)
     if args.fail_on_regression:
+        if diff["validity"]["mode"] != "comparable":
+            return 2
         if diff["cases"]["new_false_positives"] or diff["cases"]["new_missed_security"]:
             return 1
     return 0
@@ -309,6 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--har")
     p_imp.add_argument("--log")
     p_imp.add_argument("--dry-run", action="store_true")
+    p_imp.add_argument("--reconstruct-get", action="store_true")
     p_imp.add_argument("--confirm", action="store_true")
     p_imp.add_argument("--db", default=str(DEFAULT_DB))
     p_imp.add_argument("--name", default="imported")
@@ -322,6 +332,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_run = sub.add_parser("run", help="Replay a dataset inside the isolated local lab")
     p_run.add_argument("--dataset", default="default")
+    p_run.add_argument("--latency", action="store_true", help="Measure paired benign overhead")
     p_run.add_argument("--split", choices=("tuning", "evaluation"), default="tuning")
     p_run.add_argument("--level", type=int, choices=range(1, 5))
     p_run.add_argument("--db", default=str(DEFAULT_DB))
@@ -358,6 +369,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except (ValueError, KeyError, RuntimeError, OSError, sqlite3.Error) as exc:
+    except (KeyboardInterrupt, BlockingIOError) as exc:
+        print("Evaluation interrupted" if isinstance(exc, KeyboardInterrupt)
+              else "Another evaluation owns the history volume", file=sys.stderr)
+        return 2
+    except (ValueError, KeyError, RuntimeError, OSError, HTTPException, sqlite3.Error) as exc:
         print(f"WAFScope error: {exc}", file=sys.stderr)
         return 2

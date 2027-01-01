@@ -101,6 +101,7 @@ def register_import(
     category: str | None = None,
     operation: str = "browsing",
     split: str = "tuning",
+    reconstruct_get: bool = False,
     license_id: str = "NOASSERTION",
 ):
     """Register a confirmed preview into SQLite without overwriting existing versions."""
@@ -112,8 +113,14 @@ def register_import(
         raise ValueError("explicit label ('benign' or 'security') is required; imports are never auto-labelled")
     if split not in {"tuning", "evaluation"}:
         raise ValueError("split must be 'tuning' or 'evaluation'")
+    if name in ("default", "wafscope-shop"):
+        raise ValueError("Reserved dataset name")
+    if label == "security" and not category:
+        raise ValueError("Reviewed security imports require an explicit category")
+    if reconstruct_get and (preview.source_format != "access-log" or label != "benign"):
+        raise ValueError("GET reconstruction requires a benign Combined Log")
     expected = "allowed" if label == "benign" else "blocked"
-    chosen_category = category or (operation if label == "benign" else "sqli")
+    chosen_category = category or operation
     if chosen_category not in (OPERATIONS if label == "benign" else SECURITY):
         raise ValueError(f"unsupported category for label '{label}': {chosen_category}")
     if operation not in OPERATIONS:
@@ -121,7 +128,10 @@ def register_import(
 
     rows = []
     for rec in preview.records:
-        if rec.completeness != "complete":
+        if reconstruct_get:
+            if rec.method != "GET" or rec.body or rec.headers:
+                raise ValueError("Only GET-only logs can be reconstructed. Separate other methods first.")
+        elif rec.completeness != "complete":
             raise ValueError(f"record {rec.id} is incomplete/partial and cannot be registered as a complete case")
         rows.append(
             {
@@ -134,13 +144,14 @@ def register_import(
                 "headers": rec.headers,
                 "body": rec.body,
                 "expected": expected,
-                "source": rec.source,
+                "source": "reconstructed-log-get-v1" if reconstruct_get else rec.source,
                 "split": split,
                 "completeness": "complete",
             }
         )
     dataset = freeze(rows)
-    manifest = dataset.manifest(name, version, f"imported-{preview.source_format}", license_id)
+    source = "imported-access-log-get" if reconstruct_get else f"imported-{preview.source_format}"
+    manifest = dataset.manifest(name, version, source, license_id)
     did = save_dataset(db, dataset, manifest)
     return did, manifest
 

@@ -12,16 +12,25 @@ from . import MAX_BYTES, MAX_ROWS, ImportedRecord, ImportPreview, build_preview
 
 def _extract_body(req: dict, headers: dict[str, str]) -> tuple[str, list[str]]:
     post = req.get("postData")
-    if not post:
+    if post is None:
+        if req.get("bodySize", 0) not in (0, -1) or (
+            req.get("method", "").upper() in {"POST", "PATCH", "PUT"}
+            and req.get("bodySize") != 0
+        ):
+            raise ValueError("missing_request_body")
         return "", []
     if not isinstance(post, dict):
         raise ValueError("malformed_entry")
     mime = str(post.get("mimeType") or headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
     if not mime or mime not in TYPES:
         raise ValueError("unsupported_content_type")
+    if post.get("encoding") or headers.get("Content-Type", mime) != mime:
+        raise ValueError("unsupported_body_encoding_or_type")
     if "text" in post and isinstance(post["text"], str):
         raw_body = post["text"]
     elif "params" in post and isinstance(post["params"], list) and mime == "application/x-www-form-urlencoded":
+        if any(not isinstance(p, dict) or "fileName" in p or "value" not in p for p in post["params"]):
+            raise ValueError("incomplete_form")
         pairs = [
             (str(p.get("name", "")), str(p.get("value", "")))
             for p in post["params"]
@@ -29,7 +38,9 @@ def _extract_body(req: dict, headers: dict[str, str]) -> tuple[str, list[str]]:
         ]
         raw_body = urlencode(pairs)
     else:
-        return "", []
+        raise ValueError("missing_request_body")
+    if not raw_body and req.get("bodySize", 0) not in (0, -1):
+        raise ValueError("missing_request_body")
     if len(raw_body.encode("utf-8")) > LIMIT:
         raise ValueError("oversized_body")
     if not raw_body:
@@ -104,7 +115,10 @@ def import_har(path: str | Path) -> ImportPreview:
                     sanitized_fields=redacted,
                 )
             )
+        except (UnicodeError, RecursionError):
+            reasons["invalid_encoding_or_depth"] += 1
         except ValueError as exc:
-            reasons[str(exc) or "invalid_entry"] += 1
+            reason = str(exc)
+            reasons[reason if reason.isidentifier() else "invalid_entry"] += 1
 
     return build_preview("har", candidates, len(entries), reasons)

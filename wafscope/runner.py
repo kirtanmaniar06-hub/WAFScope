@@ -1,7 +1,7 @@
-"""WAFScope | Replay | Evaluate the pinned synthetic workload in the Compose lab."""
+"""WAFScope | Replay | Evaluate reviewed workloads in the Compose lab."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
@@ -18,6 +18,7 @@ from .audit import checkpoint, lookup, verify_level
 from .classifier import receipt
 from .database import connect, read_dataset, save_config, save_dataset
 from .datasets import canonical, load_dataset
+from .latency import measure_overhead, save_latency_run, paired_summary
 from .metrics import classify_case, role, summarize
 from .models import Configuration
 
@@ -188,7 +189,8 @@ def _record(db, run, did, case, marker, obs):
 def report(db, run):
     row = db.execute(
         """SELECT r.run_id,r.status,r.attempted,r.completed,r.effective_settings,r.error,
-        c.level,c.threshold,c.crs,c.engine,c.config_hash,d.content_hash
+        c.level,c.threshold,c.crs,c.engine,c.config_hash,d.content_hash,d.dataset_id,
+        d.name AS dataset_name,d.version AS dataset_version,d.source AS dataset_source
         FROM runs r JOIN configurations c USING(config_id) JOIN datasets d USING(dataset_id)
         WHERE r.run_id=?""",
         (run,),
@@ -197,6 +199,7 @@ def report(db, run):
         raise ValueError("Unknown run")
     info = dict(row)
     info.update(json.loads(info.pop("effective_settings")))
+    info["paired_latency"] = paired_summary(db, run)
     records = db.execute(
         """SELECT t.label,t.category,t.operation,t.source,r.outcome,r.classification,
         r.latency_ms,group_concat(m.rule_id) AS matched
@@ -226,11 +229,29 @@ def _close(db, run, status, error=None):
     return summary | dict(status=status, error=error)
 
 
-def evaluate(db, level, split="tuning", progress=None):
-    data, meta = bundled()
+def _selected(db, dataset):
+    if dataset in ("default", "wafscope-shop"):
+        return bundled()
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", str(dataset)):
+        raise ValueError("Use default or the registered dataset ID from datasets list")
+    row = db.execute("SELECT manifest,source FROM datasets WHERE dataset_id=?", (dataset,)).fetchone()
+    if not row or row["source"] not in ("imported-har", "imported-access-log-get"):
+        raise ValueError("Unknown or unsupported import ID")
+    data = read_dataset(db, int(dataset))
+    meta = json.loads(row["manifest"])
+    if meta["source"] != row["source"]:
+        raise ValueError("Import provenance mismatch")
+    return data, meta
+
+
+def evaluate(db, level, split="tuning", progress=None, *, dataset="default", latency=False):
+    data, meta = _selected(db, dataset)
     cases = [c for c in data.cases if c.split == split]
     if not cases or level not in range(1, 5):
         raise ValueError("Invalid level or empty split")
+    benign = [c for c in cases if c.label == "benign"]
+    if latency and not benign:
+        raise ValueError("Paired timing requires approved benign cases")
     config = ready(level)
     did = _dataset_id(db, data, meta)
     cid = save_config(db, config)
@@ -258,8 +279,17 @@ def evaluate(db, level, split="tuning", progress=None):
                 return _close(
                     db, run, "incomplete", "Three consecutive invalid results"
                 )
+        timing = None
+        if latency:
+            timing = measure_overhead(benign, repetitions=max(20, len(benign)),
+                                      expected_config=config.rendered_hash)
         if config != ready(level):
             raise ValueError("Active configuration changed during replay")
+        if timing is not None:
+            save_latency_run(db, did, cid, warmup=timing["warmup"],
+                             repetitions=timing["repetitions"], summary=timing | {"run_id": run})
+            if not timing["valid_pairs"]:
+                return _close(db, run, "incomplete", "No equivalent latency pairs")
         invalid = db.execute(
             "SELECT attempted-completed FROM runs WHERE run_id=?", (run,)
         ).fetchone()[0]
@@ -292,27 +322,38 @@ def recover(db):
         _close(db, row[0], "incomplete", "Previous process stopped before finalization")
 
 
-def main():
-    import fcntl  # The Compose runner uses a Linux volume shared by all invocations.
+@contextmanager
+def writer(path):
+    """All Compose replay entry points share one nonblocking lock and recovery policy."""
+    if os.name != "posix":
+        raise RuntimeError("Run live replays inside the Linux Compose runner")
+    import fcntl
 
+    with Path(path).resolve().with_name("writer.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        previous = signal.signal(signal.SIGTERM, _stop)
+        try:
+            with closing(connect(path)) as db:
+                recover(db)
+                yield db
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("tuning", "evaluation"), default="tuning")
     parser.add_argument("--report", type=int, metavar="RUN_ID")
     options = parser.parse_args()
-    signal.signal(signal.SIGTERM, _stop)
     try:
-        with (HISTORY / "writer.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with closing(connect(HISTORY / "history.sqlite")) as db:
-                # An abandoned active row can only belong to a writer that lost this lock.
-                recover(db)
-                result = (
-                    report(db, options.report)
-                    if options.report is not None
-                    else evaluate(db, int(os.environ["PL"]), options.split, progress)
-                )
-                print(json.dumps(result, indent=2))
-                return 0 if result["status"] == "completed" else 2
+        with writer(HISTORY / "history.sqlite") as db:
+            result = (
+                report(db, options.report)
+                if options.report is not None
+                else evaluate(db, int(os.environ["PL"]), options.split, progress)
+            )
+            print(json.dumps(result, indent=2))
+            return 0 if result["status"] == "completed" else 2
     except BlockingIOError:
         print("Another evaluation owns the history volume", file=sys.stderr)
     except KeyboardInterrupt:
