@@ -6,6 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir /evidence && chown 10001:10001 /evidence
 COPY firewall.py shop.py /opt/lab/
 COPY wafscope/ /opt/lab/wafscope/
+COPY datasets/default.jsonl datasets/manifest.json /opt/lab/datasets/
+COPY tools/__init__.py tools/build_datasets.py /opt/lab/tools/
 COPY tests/ /opt/lab/tests/
 USER 10001:10001
 WORKDIR /evidence

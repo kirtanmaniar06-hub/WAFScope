@@ -4,6 +4,14 @@
 !shop.py
 !wafscope/
 !wafscope/**
+!datasets/
+datasets/*
+!datasets/default.jsonl
+!datasets/manifest.json
+!tools/
+tools/*
+!tools/__init__.py
+!tools/build_datasets.py
 !tests/
 !tests/**
 **/__pycache__
