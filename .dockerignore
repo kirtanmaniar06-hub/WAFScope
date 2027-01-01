@@ -2,6 +2,8 @@
 *
 !firewall.py
 !shop.py
+!wafscope/
+!wafscope/**
 !tests/
 !tests/**
 **/__pycache__

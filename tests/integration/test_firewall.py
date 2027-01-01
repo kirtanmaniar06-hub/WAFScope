@@ -12,7 +12,8 @@ import sys
 import time
 import uuid
 
-from tests.smoke.smoke import checkpoint, classify, lookup, verify_level
+from wafscope.audit import checkpoint, lookup, verify_level
+from wafscope.classifier import classify
 
 FORM = {"Content-Type": "application/x-www-form-urlencoded"}
 JSON = {"Content-Type": "application/json"}

@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir /evidence && chown 10001:10001 /evidence
 COPY firewall.py shop.py /opt/lab/
+COPY wafscope/ /opt/lab/wafscope/
 COPY tests/ /opt/lab/tests/
 USER 10001:10001
 WORKDIR /evidence
