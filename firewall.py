@@ -198,6 +198,7 @@ http {{
     }}
     server {{
         listen 127.0.0.1:18080;
+        add_header X-Lab-Mode protected always;
         add_header X-Lab-Config {digest.hexdigest()} always;
         add_header X-Lab-Upstream $upstream_status always;
         modsecurity on;

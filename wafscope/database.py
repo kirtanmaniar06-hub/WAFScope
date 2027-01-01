@@ -65,6 +65,12 @@ def connect(path):
             _migrate_v1_to_v2(db)
         elif version != 2:
             raise ValueError("unsupported WAFScope database version")
+        # Install on new and existing v2 histories without rewriting any rows.
+        db.execute("""CREATE TRIGGER IF NOT EXISTS guard_run_transition
+            BEFORE UPDATE OF status ON runs
+            WHEN (OLD.status='running' AND NEW.status='pending')
+              OR (OLD.status='pending' AND NEW.status IN ('completed','incomplete'))
+            BEGIN SELECT RAISE(ABORT,'invalid run transition'); END""")
         return db
     except Exception:
         db.close()

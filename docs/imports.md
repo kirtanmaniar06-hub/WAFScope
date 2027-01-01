@@ -2,6 +2,18 @@
 
 This phase adds local importers for browser HAR files and Combined Access Logs (`wafscope.importers`), a sanitization layer (`wafscope.sanitizer`), and a completeness review of the bundled 400-record dataset. All imported requests are restricted to the isolated local lab and are never replayed to external hosts.
 
+## Review before registration
+
+Only HTTP(S) URLs and local paths beginning with a single slash are accepted.
+Malformed escapes, duplicate allowlisted headers, ambiguous encoded query or
+form names and JSON values beyond 64 levels are rejected. Combined logs need a
+valid timestamp such as `01/Jan/2027:10:00:00 +0000`. A HAR response status in
+the range 100–599 is available on the preview record. Response content is discarded.
+
+Existing snapshots are immutable. If an older import may contain sensitive
+values, isolate that history and re-import an approved sanitized copy in a
+fresh project. Do not reuse or distribute the old history or audit logs.
+
 ## Supported formats
 
 ### 1. HAR (`wafscope.importers.har`)

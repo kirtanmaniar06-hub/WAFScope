@@ -17,6 +17,10 @@ What it returns:
 - **`policy_controls`:** per-category agreement comparison for `policy-controls-v1`, separate from attack detection metrics.
 - **`rules`:** distinct affected benign case counts for detection rules (`added`, `removed`, `increased`, `decreased`, `unchanged`).
 
+F1 uses `2 TP / (2 TP + FP + FN)`. With no labelled positive examples,
+F1, precision and detection rate stay unavailable. The baseline and protected
+listeners must identify themselves with the corresponding X-Lab-Mode value.
+
 ## Measure paired WAF latency overhead
 
 `firewall.py` adds a loopback-only baseline NGINX server on `127.0.0.1:18083` with `modsecurity off;` proxying to the same local shop (`127.0.0.1:18081`). Protected traffic continues to use `127.0.0.1:18080` (`modsecurity on;`).

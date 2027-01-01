@@ -67,12 +67,12 @@ class Day2Flow(unittest.TestCase):
 
     def test_log_reconstruction_requires_explicit_opt_in(self):
         path = self.root / "site.log"
-        path.write_text('localhost - - [date] "GET /cart HTTP/1.1" 200 5 "-" "-"\n')
+        path.write_text('localhost - - [01/Jan/2027:10:00:00 +0000] "GET /cart HTTP/1.1" 200 5 "-" "-"\n')
         args = ("datasets", "import", "--log", str(path), "--confirm", "--label", "benign")
         self.call(*args, expected=2)
         result = self.call(*args, "--reconstruct-get")
         self.assertEqual(result["preview"]["partial"], 1)
-        path.write_text('localhost - - [date] "POST /cart HTTP/1.1" 200 5 "-" "-"\n')
+        path.write_text('localhost - - [01/Jan/2027:10:00:00 +0000] "POST /cart HTTP/1.1" 200 5 "-" "-"\n')
         self.call(*args, "--reconstruct-get", "--name", "other", expected=2)
 
     @unittest.skipUnless(os.name == "posix", "Linux Compose writer lock")

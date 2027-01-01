@@ -75,6 +75,8 @@ def _exchange(marker, case=None):
         if tx or time.monotonic() >= deadline:
             break
         time.sleep(0.01)
+    if res.getheader("X-Lab-Mode") != "protected":
+        raise RuntimeError("Expected a protected listener receipt")
     outcome, rules = receipt(res, tx, method, path, body)
     digest = res.getheader("X-Lab-Config")
     ref = tx.get("unique_id") if tx else None
@@ -346,6 +348,8 @@ def main():
     parser.add_argument("--report", type=int, metavar="RUN_ID")
     options = parser.parse_args()
     try:
+        if options.report is None and os.environ.get("PL") not in ("1", "2", "3", "4"):
+            raise ValueError("PL must be an integer from 1 to 4")
         with writer(HISTORY / "history.sqlite") as db:
             result = (
                 report(db, options.report)

@@ -43,6 +43,8 @@ def _load_run_snapshot(db, run_id: int) -> dict[str, Any]:
         raise KeyError(run_id)
     meta = dict(row)
     settings = json.loads(meta["effective_settings"]) if meta["effective_settings"] else {}
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid stored run settings")
     meta["split"] = settings.get("split")
     meta["planned"] = settings.get("planned")
     meta["exclusions"] = json.loads(meta["exclusions"]) if meta["exclusions"] else []
@@ -378,6 +380,7 @@ def compare_runs(db, base_run_id: int, candidate_run_id: int) -> dict[str, Any]:
             "detection_rate": _rate_delta(bs["detection_rate"], cs["detection_rate"]),
             "false_positive_rate": _rate_delta(bs["false_positive_rate"], cs["false_positive_rate"]),
             "false_negative_rate": _rate_delta(bs["false_negative_rate"], cs["false_negative_rate"]),
+            "f1": _rate_delta(bs["f1"], cs["f1"]),
             "precision": _rate_delta(bs["precision"], cs["precision"]),
             "evidence_completeness": _rate_delta(bs["evidence_completeness"], cs["evidence_completeness"]),
             "invalid": _num_delta(bs["invalid"], cs["invalid"]),

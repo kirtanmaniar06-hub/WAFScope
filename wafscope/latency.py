@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 from hashlib import sha256
 import json
-from math import ceil
+from math import ceil, isfinite
 from statistics import median
 import time
 from typing import Callable, Iterable
@@ -67,7 +67,7 @@ def _send_local(target: str, case: Case, expected_config=None) -> ProbeResponse:
             res.read()
             elapsed_ms = (time.perf_counter_ns() - start) / 1_000_000.0
         raw_bytes = res.getheader("X-Shop-Bytes")
-        if (res.getheader("X-Lab-Mode") == "baseline") != (target == "baseline"):
+        if res.getheader("X-Lab-Mode") != target:
             raise RuntimeError("Unexpected latency listener")
         if expected_config and res.getheader("X-Lab-Config") != expected_config:
             raise RuntimeError("Configuration changed during latency measurement")
@@ -117,6 +117,8 @@ def summarize_pairs(
     excluded_reasons: dict[str, int],
 ) -> dict:
     """Summarize valid (baseline_ms, protected_ms) pairs without clamping noise."""
+    if any(not isfinite(t) or t < 0 for pair in valid_pairs for t in pair):
+        raise ValueError("Raw timing samples must be finite and non-negative")
     baseline_times = [b for b, _ in valid_pairs]
     protected_times = [p for _, p in valid_pairs]
     diffs = [p - b for b, p in valid_pairs]
@@ -134,8 +136,8 @@ def summarize_pairs(
         "max_paired_overhead_ms": max(diffs) if diffs else None,
         "methodology": (
             "Sequential alternating paired measurements after warm-up using the "
-            "same isolated NGINX proxy and local shop (modsecurity off on 127.0.0.1:18083 "
-            "vs modsecurity on on 127.0.0.1:18080) with monotonic high-resolution timing."
+            "same isolated NGINX proxy and local shop (ModSecurity disabled on 127.0.0.1:18083 "
+            "vs ModSecurity enabled on 127.0.0.1:18080) with monotonic high-resolution timing."
         ),
         "limitations": [
             "Measures sequential single-client loopback latency, not concurrent production throughput.",
@@ -162,7 +164,14 @@ def measure_overhead(
     if type(repetitions) is not int or repetitions <= 0:
         raise ValueError("repetitions must be a positive integer")
     approved = validate_measurement_cases(cases)
-    send = sender or (lambda role, case: _send_local(role, case, expected_config))
+
+    def send(role, case):
+        try:
+            if sender is not None:
+                return sender(role, case)
+            return _send_local(role, case, expected_config)
+        except (OSError, HTTPException) as exc:
+            return ProbeResponse(None, False, None, None, None, type(exc).__name__)
 
     # Warm-up pairs (discarded)
     for idx in range(warmup):

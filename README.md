@@ -2,6 +2,13 @@
 
 Start with the [CLI walkthrough](docs/cli.md) to replay the tuning set, compare levels, import reviewed samples and export results. The bundled set has 300 benign cases and 100 policy controls. [Coverage limits](docs/imports.md) explain why attack detection rates remain unavailable. The dashboard and release are scheduled in the [project plan](docs/PRD.md).
 
+## Day 2 verification
+
+See the [318-case acceptance record](docs/acceptance.md) for the baseline,
+regression fixes and missing inputs. After updating, rebuild the image and
+recreate the lab services. The runner now checks the listener identity on
+every replay. An old image without the protected marker will fail readiness.
+
 ## Run the isolated lab
 
 Install Docker Desktop with Linux containers or Docker Engine with Compose v2. Start Docker. Open a terminal in the directory containing compose.yaml. Internet is required to build the image. The three running services share a loopback-only network with no host ports.
