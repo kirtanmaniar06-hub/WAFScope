@@ -1,0 +1,29 @@
+{
+  "categories": {
+    "authentication": 30,
+    "browsing": 40,
+    "cart": 30,
+    "checkout": 50,
+    "command_injection": 20,
+    "internationalisation": 30,
+    "path_traversal": 20,
+    "profile": 30,
+    "reviews": 40,
+    "search": 50,
+    "sqli": 20,
+    "ssrf": 20,
+    "xss": 20
+  },
+  "content_hash": "a7658f8dc3535ff74cb738c29bf413048edf580fbb78fe75f4300cb36d03a8dc",
+  "created_at": "2027-01-01T00:00:00+00:00",
+  "license": "NOASSERTION",
+  "name": "wafscope-shop",
+  "record_count": 400,
+  "schema_version": 1,
+  "source": "WAFScope synthetic journeys and fixed policy controls",
+  "splits": {
+    "evaluation": 80,
+    "tuning": 320
+  },
+  "version": "1.0.0"
+}

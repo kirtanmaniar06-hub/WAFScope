@@ -1,7 +1,7 @@
 """WAFScope | Three-phase suite | Check request handling, firewall decisions and deployment.
 
 Run from the repository root with python -m unittest tests.test_all_phases -v.
-Set WAFSCOPE_RUN_LIVE=1 to include the four live Docker checks.
+Set WAFSCOPE_RUN_LIVE=1 to include the live Docker checks.
 """
 
 from __future__ import annotations
@@ -617,6 +617,13 @@ class Phase3LiveCompose(unittest.TestCase):
 
     def test_docker_compose_builds_shop_image(self):
         self.run_compose("build", "shop")
+
+    def test_bundled_dataset_in_image(self):
+        self.run_compose("build", "shop")
+        self.run_compose(
+            "run", "--rm", "--no-deps", "--workdir", "/opt/lab",
+            "shop", "python", "-m", "unittest", "tests.unit.test_corpus", "-v"
+        )
 
     def test_full_lab_smoke_at_pl1(self):
         self.addCleanup(
