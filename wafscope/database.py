@@ -1,0 +1,152 @@
+"""WAFScope | SQLite | Store reviewed datasets and configuration snapshots."""
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+import re
+import sqlite3
+
+from .datasets import Dataset, canonical, fingerprint, freeze
+from .models import Configuration
+
+
+def _guards():
+    # Identifiers are constants. Only snapshot creation is permitted.
+    for table in ("datasets", "configurations", "test_cases"):
+        for action in ("UPDATE", "DELETE"):
+            yield f"""CREATE TRIGGER freeze_{table}_{action} BEFORE {action} ON {table}
+            BEGIN SELECT RAISE(ABORT,'immutable snapshot'); END;"""
+    for action in ("UPDATE", "DELETE"):
+        yield f"""CREATE TRIGGER finished_{action} BEFORE {action} ON runs
+        WHEN OLD.status IN ('completed','failed','cancelled','incomplete')
+        BEGIN SELECT RAISE(ABORT,'closed run'); END;"""
+    for table in ("results", "run_metrics", "rule_matches"):
+        for action, refs in (
+            ("INSERT", ("NEW",)),
+            ("DELETE", ("OLD",)),
+            ("UPDATE", ("OLD", "NEW")),
+        ):
+            conditions = []
+            for ref in refs:
+                run = f"{ref}.run_id"
+                if table == "rule_matches":
+                    run = (
+                        f"(SELECT run_id FROM results WHERE result_id={ref}.result_id)"
+                    )
+                conditions.append(
+                    f"(SELECT status FROM runs WHERE run_id={run}) IS NOT 'running'"
+                )
+            yield f"""CREATE TRIGGER active_{table}_{action} BEFORE {action} ON {table}
+            WHEN {" OR ".join(conditions)}
+            BEGIN SELECT RAISE(ABORT,'run is not active'); END;"""
+
+
+def connect(path):
+    db = sqlite3.connect(path)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA recursive_triggers=ON")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0:
+            schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
+            db.executescript(
+                "\n".join(
+                    [
+                        "BEGIN IMMEDIATE;",
+                        schema,
+                        *_guards(),
+                        "PRAGMA user_version=1;",
+                        "COMMIT;",
+                    ]
+                )
+            )
+        elif version != 1:
+            raise ValueError("unsupported WAFScope database version")
+        return db
+    except Exception:
+        db.close()
+        raise
+
+
+def save_dataset(db, dataset: Dataset, manifest):
+    # Revalidate at the persistence boundary even for manually constructed models.
+    checked = freeze(case.as_dict() for case in dataset.cases)
+    checked.verify(manifest)
+    with db:
+        did = db.execute(
+            """INSERT INTO datasets
+        (name,version,content_hash,record_count,source,created_at,manifest)
+        VALUES(:name,:version,:content_hash,:record_count,:source,:created_at,:manifest)""",
+            manifest | {"manifest": canonical(manifest)},
+        ).lastrowid
+        db.executemany(
+            """INSERT INTO test_cases
+        (dataset_id,case_id,label,category,operation,method,path,headers,body,expected,source,split,completeness,group_id)
+        VALUES(:dataset_id,:id,:label,:category,:operation,:method,:path,:headers,:body,:expected,:source,:split,:completeness,:group_id)""",
+            (
+                c.as_dict()
+                | dict(
+                    dataset_id=did, headers=canonical(dict(c.headers)), group_id=c.group
+                )
+                for c in checked.cases
+            ),
+        )
+    return did
+
+
+def read_dataset(db, dataset_id):
+    meta = db.execute(
+        "SELECT manifest FROM datasets WHERE dataset_id=?", (dataset_id,)
+    ).fetchone()
+    if meta is None:
+        raise KeyError(dataset_id)
+
+    def records():
+        rows = db.execute(
+            """SELECT case_id AS id,label,category,operation,method,path,headers,
+            body,expected,source,split,completeness,group_id FROM test_cases
+            WHERE dataset_id=? ORDER BY case_id""",
+            (dataset_id,),
+        )
+        for row in rows:
+            data = dict(row)
+            data["headers"] = json.loads(data["headers"])
+            group = data.pop("group_id")
+            if group is not None:
+                data["group"] = group
+            yield data
+
+    dataset = freeze(records())
+    dataset.verify(json.loads(meta["manifest"]))
+    return dataset
+
+
+def save_config(db, config: Configuration, prior_id=None):
+    if (
+        type(config.level) is not int
+        or not 1 <= config.level <= 4
+        or type(config.threshold) is not int
+        or config.threshold <= 0
+        or not isinstance(config.rendered_hash, str)
+        or not re.fullmatch("[0-9a-f]{64}", config.rendered_hash)
+        or not isinstance(config.exclusions, tuple)
+        or any(
+            not isinstance(v, str) or not v.strip()
+            for v in (config.engine, config.crs, *config.exclusions)
+        )
+    ):
+        raise ValueError("invalid configuration snapshot")
+    settings = asdict(config)
+    with db:
+        return db.execute(
+            """INSERT INTO configurations
+        (prior_id,level,threshold,engine,crs,exclusions,rendered_hash,config_hash)
+        VALUES(:prior_id,:level,:threshold,:engine,:crs,:exclusions,:rendered_hash,:config_hash)""",
+            settings
+            | dict(
+                prior_id=prior_id,
+                config_hash=fingerprint(settings),
+                exclusions=canonical(config.exclusions),
+            ),
+        ).lastrowid
