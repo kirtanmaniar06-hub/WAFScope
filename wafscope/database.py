@@ -12,7 +12,7 @@ from .models import Configuration
 
 def _guards():
     # Identifiers are constants. Only snapshot creation is permitted.
-    for table in ("datasets", "configurations", "test_cases"):
+    for table in ("datasets", "configurations", "test_cases", "latency_runs"):
         for action in ("UPDATE", "DELETE"):
             yield f"""CREATE TRIGGER freeze_{table}_{action} BEFORE {action} ON {table}
             BEGIN SELECT RAISE(ABORT,'immutable snapshot'); END;"""
@@ -56,17 +56,47 @@ def connect(path):
                         "BEGIN IMMEDIATE;",
                         schema,
                         *_guards(),
-                        "PRAGMA user_version=1;",
+                        "PRAGMA user_version=2;",
                         "COMMIT;",
                     ]
                 )
             )
-        elif version != 1:
+        elif version == 1:
+            _migrate_v1_to_v2(db)
+        elif version != 2:
             raise ValueError("unsupported WAFScope database version")
         return db
     except Exception:
         db.close()
         raise
+
+
+def _migrate_v1_to_v2(db):
+    """Add immutable latency_runs table without altering existing v1 history."""
+    db.executescript(
+        "\n".join(
+            [
+                "BEGIN IMMEDIATE;",
+                """CREATE TABLE IF NOT EXISTS latency_runs (
+                    latency_id INTEGER PRIMARY KEY,
+                    dataset_id INTEGER NOT NULL REFERENCES datasets,
+                    config_id INTEGER NOT NULL REFERENCES configurations,
+                    warmup INTEGER NOT NULL CHECK(warmup>=0),
+                    repetitions INTEGER NOT NULL CHECK(repetitions>0),
+                    valid_pairs INTEGER NOT NULL CHECK(valid_pairs>=0),
+                    excluded_pairs INTEGER NOT NULL CHECK(excluded_pairs>=0),
+                    summary TEXT NOT NULL CHECK(json_valid(summary)),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) STRICT;""",
+                """CREATE TRIGGER IF NOT EXISTS freeze_latency_runs_UPDATE BEFORE UPDATE ON latency_runs
+                BEGIN SELECT RAISE(ABORT,'immutable snapshot'); END;""",
+                """CREATE TRIGGER IF NOT EXISTS freeze_latency_runs_DELETE BEFORE DELETE ON latency_runs
+                BEGIN SELECT RAISE(ABORT,'immutable snapshot'); END;""",
+                "PRAGMA user_version=2;",
+                "COMMIT;",
+            ]
+        )
+    )
 
 
 def save_dataset(db, dataset: Dataset, manifest):

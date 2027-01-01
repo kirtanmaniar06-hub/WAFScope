@@ -53,7 +53,7 @@ def startup_logs(audit):
 
 def check_listeners():
     """Catch stale workers before rotating evidence. NGINX still owns the final bind."""
-    for port in (18080, 18082):
+    for port in (18080, 18082, 18083):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -187,6 +187,14 @@ http {{
         listen 127.0.0.1:18082;
         location = /healthz {{ return 204; }}
         location / {{ return 404; }}
+    }}
+    server {{
+        listen 127.0.0.1:18083;
+        add_header X-Lab-Config {digest.hexdigest()} always;
+        add_header X-Lab-Mode baseline always;
+        add_header X-Lab-Upstream $upstream_status always;
+        modsecurity off;
+        location / {{ proxy_pass http://127.0.0.1:18081; }}
     }}
     server {{
         listen 127.0.0.1:18080;

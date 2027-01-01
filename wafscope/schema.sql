@@ -109,3 +109,15 @@ CREATE TABLE run_metrics (
     evidence_completeness REAL CHECK(evidence_completeness BETWEEN 0 AND 1),
     latency_summary TEXT CHECK(json_valid(latency_summary))
 ) STRICT;
+
+CREATE TABLE latency_runs (
+    latency_id INTEGER PRIMARY KEY,
+    dataset_id INTEGER NOT NULL REFERENCES datasets,
+    config_id INTEGER NOT NULL REFERENCES configurations,
+    warmup INTEGER NOT NULL CHECK(warmup>=0),
+    repetitions INTEGER NOT NULL CHECK(repetitions>0),
+    valid_pairs INTEGER NOT NULL CHECK(valid_pairs>=0),
+    excluded_pairs INTEGER NOT NULL CHECK(excluded_pairs>=0),
+    summary TEXT NOT NULL CHECK(json_valid(summary)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
