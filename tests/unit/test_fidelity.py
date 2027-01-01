@@ -1,5 +1,6 @@
 """WAFScope | Request tests | Check request details, byte counts and audit offsets."""
 
+from hashlib import sha256
 from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -49,7 +50,7 @@ class Fidelity(TestCase):
             response = client.return_value.getresponse.return_value
             response.status = 200
             headers = {"X-Shop": "reached", "X-Lab-Upstream": "200",
-                       "X-Shop-Target": suite.sha256(b"/checkout").hexdigest()}
+                       "X-Shop-Target": sha256(b"/checkout").hexdigest()}
             response.getheader.side_effect = headers.get
             for method, uri, count, expected in [
                 ("GET", "/checkout", "2", "invalid"),

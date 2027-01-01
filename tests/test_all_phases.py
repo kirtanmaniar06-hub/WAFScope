@@ -634,6 +634,32 @@ class Phase3LiveCompose(unittest.TestCase):
                          "--exit-code-from", "smoke")
 
 
+    def test_tuning_replay_and_history(self):
+        self.addCleanup(self.run_compose, "--profile", "evaluation", "down", "-v")
+        self.run_compose("build", "shop")
+        for level in (1, 3):
+            self.env["PL"] = str(level)
+            self.run_compose("up", "-d", "--wait", "shop", "waf")
+            report = json.loads(self.run_compose(
+                "run", "--rm", "--no-deps", "runner", capture=True
+            ).stdout)
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["level"], level)
+            self.assertEqual(report["completed"], 320)
+            self.assertEqual(report["tn"] + report["fp"], 240)
+            self.assertEqual(report["evidence_completeness"], 1)
+            self.assertIsNone(report["detection_rate"])
+            self.assertEqual(sum(v["verified"] for v in report["controls"].values()), 80)
+            print("Tuning summary", json.dumps(report), flush=True)
+            if level == 1:
+                first = report
+        self.assertNotEqual(first["config_hash"], report["config_hash"])
+        saved = self.run_compose(
+            "run", "--rm", "--no-deps", "runner", "--report",
+            str(first["run_id"]), capture=True
+        ).stdout
+        self.assertEqual(json.loads(saved), first)
+
     def test_recovery_and_rotation(self):
         # Only operate on the unique project created by this test.
         self.addCleanup(self.run_compose, "down", "-v")

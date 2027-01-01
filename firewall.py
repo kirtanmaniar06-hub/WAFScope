@@ -1,6 +1,7 @@
 """WAFScope | Firewall | Configure NGINX, load ModSecurity and CRS, and start the local firewall."""
 
 import argparse
+from hashlib import sha256
 import os
 import shutil
 import socket
@@ -160,7 +161,12 @@ SecAction "id:10001,phase:1,pass,nolog,setvar:tx.paranoia_level={level}"
 Include crs/{rules[0].name}
 SecRule REQUEST_URI "@streq /ready" "id:10002,phase:1,pass,log,msg:'Active PL %{{tx.paranoia_level}}'"
 {includes}
+SecRule REQUEST_URI "@streq /ready" "id:10003,phase:2,pass,log,msg:'Inbound threshold %{{tx.inbound_anomaly_score_threshold}}'"
 """)
+    # Identify the actual ModSecurity input files, including the installed CRS.
+    digest = sha256()
+    for source in [config, root / "etc/modsecurity/crs/crs-setup.conf", *rules]:
+        digest.update(sha256(source.read_bytes()).digest())
     nginx = runtime / "nginx.conf"
     nginx.write_text(
         f"""load_module "{root}/usr/lib/nginx/modules/ngx_http_modsecurity_module.so";
@@ -184,6 +190,7 @@ http {{
     }}
     server {{
         listen 127.0.0.1:18080;
+        add_header X-Lab-Config {digest.hexdigest()} always;
         add_header X-Lab-Upstream $upstream_status always;
         modsecurity on;
         modsecurity_rules_file "{config}";

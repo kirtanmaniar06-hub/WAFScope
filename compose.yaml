@@ -57,5 +57,18 @@ services:
     network_mode: "service:shop"
     volumes: ["audit:/evidence:ro"]
     command: ["python", "-m", "tests.smoke.smoke", "--level", "${PL:-1}"]
+  runner:
+    <<: *runtime
+    profiles: ["evaluation"]
+    working_dir: /opt/lab
+    network_mode: "service:shop"
+    depends_on:
+      waf:
+        condition: service_healthy
+    environment:
+      PL: "${PL:-1}"
+    volumes: ["audit:/evidence:ro", "history:/history"]
+    entrypoint: ["python", "-m", "wafscope.runner"]
 volumes:
+  history:
   audit:
