@@ -11,6 +11,20 @@ ALLOW_HEADERS = {"Accept", "Accept-Language", "Content-Type"}
 REDIRECT_KEYS = {"redirect", "redirect_uri", "next", "return_url"}
 EXTRA_SECRET_KEYS = {
     "auth",
+    "csrftoken",
+    "xsrftoken",
+    "idtoken",
+    "sid",
+    "jwt",
+    "passphrase",
+    "address",
+    "fullname",
+    "firstname",
+    "lastname",
+    "dateofbirth",
+    "dob",
+    "creditcard",
+    "emailaddress",
     "bearer",
     "proxyauthorization",
     "setcookie",
@@ -33,7 +47,9 @@ def _normalize_key(key: str) -> str:
 
 def is_sensitive_key(key: str) -> bool:
     for part in re.split(r"[.\[\]]", key):
-        if _normalize_key(part) in ALL_SECRET_KEYS:
+        if _normalize_key(part) in ALL_SECRET_KEYS or _normalize_key(part).endswith(
+            ("token", "password", "secret", "apikey", "sessionid")
+        ):
             return True
     return False
 
@@ -96,6 +112,8 @@ def sanitize_target(raw_url: str) -> tuple[str, list[str]]:
     if not isinstance(raw_url, str) or not raw_url.strip():
         raise ValueError("empty_target")
     parts = urlsplit(raw_url.strip())
+    if parts.scheme and (parts.scheme.lower() not in ("http", "https") or not parts.hostname):
+        raise ValueError("unsafe_target")
     raw_path = parts.path or "/"
     if not raw_path.startswith("/"):
         raw_path = "/" + raw_path

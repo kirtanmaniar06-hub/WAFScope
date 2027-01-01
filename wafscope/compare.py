@@ -4,6 +4,7 @@ from collections import Counter
 import json
 from typing import Any
 
+from .latency import paired_summary
 from .metrics import role, summarize
 
 CONFIG_SETTINGS = (
@@ -385,6 +386,10 @@ def compare_runs(db, base_run_id: int, candidate_run_id: int) -> dict[str, Any]:
             "fp": _num_delta(bs["fp"], cs["fp"]),
             "fn": _num_delta(bs["fn"], cs["fn"]),
             "shop_denied": _num_delta(bs["shop_denied"], cs["shop_denied"]),
+            "median_paired_overhead_ms": _num_delta(
+                (paired_summary(db, base_id) or {}).get("median_paired_overhead_ms"),
+                (paired_summary(db, cand_id) or {}).get("median_paired_overhead_ms"),
+            ),
             "latency_median_ms": _num_delta(bs["latency_ms"]["median"], cs["latency_ms"]["median"]),
             "latency_p95_ms": _num_delta(bs["latency_ms"]["p95"], cs["latency_ms"]["p95"]),
         },

@@ -19,7 +19,7 @@ On Bash replace the two assignments with `export PL=1` and `export PL=3`, and th
 
 ## What runs
 
-The default tuning split includes 240 synthetic shop cases and 80 policy controls. The independent evaluation split is reserved for a frozen candidate. Explicitly add `--split evaluation` only when ready to evaluate it. The evaluation split has 60 shop cases and 20 controls. See the [dataset notes](../datasets/README.md) for group boundaries. The runner accepts only the bundled version and its pinned content fingerprint. It has no destination or import option.
+The default tuning split includes 240 synthetic shop cases and 80 policy controls. The independent evaluation split is reserved for a frozen candidate. Explicitly add `--split evaluation` only when ready to evaluate it. The evaluation split has 60 shop cases and 20 controls. See the [dataset notes](../datasets/README.md) for group boundaries. The original runner uses the pinned dataset. The [unified CLI](cli.md) also accepts registered import IDs. Both use fixed local destinations.
 
 Replay is sequential. Each request gets a fresh connection and marker on the private lab loopback. Progress is printed to stderr and the final report to stdout as JSON. A zero exit code means the run completed with verified evidence. It does not certify that the policy is acceptable. Exit 2 indicates an invalid invocation, failed startup, interruption or incomplete evaluation.
 

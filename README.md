@@ -1,6 +1,6 @@
-# WAFScope · Day 1
+# WAFScope · Day 2
 
-This engineering milestone checks whether a firewall result can be traced back to a request and an active paranoia level. The dashboard, imports and full evaluation are scheduled in [the product requirements and five-day plan](docs/PRD.md). This is a smoke test, not the submission release.
+Start with the [CLI walkthrough](docs/cli.md) to replay the tuning set, compare levels, import reviewed samples and export results. The bundled set has 300 benign cases and 100 policy controls. [Coverage limits](docs/imports.md) explain why attack detection rates remain unavailable. The dashboard and release are scheduled in the [project plan](docs/PRD.md).
 
 ## Run the isolated lab
 
@@ -40,11 +40,11 @@ Seven ordinary requests should reach the shop with 200, including the readiness 
 - Compose checks NGINX at a separate loopback-only health listener (18082/healthz) and the shop separately. The smoke and integration clients then verify the full path through the firewall on /ready.
 - Runtime files live in /tmp/waf. Existing Docker volumes from earlier versions may still contain old runtime files.
 - Each WAF start rotates audit.json to audit.previous, replacing the older backup. Export evidence before restarting twice. This limits history across starts only.
-- Stop and retain local evidence with `docker compose down`. To delete the project's evidence volume use `docker compose down -v`. Optionally remove the local image with `docker image rm wafscope-local:0.1`.
+- Stop and retain local evidence with `docker compose down`. To delete the project’s audit and history volumes use `docker compose down -v`. Optionally remove the local image with `docker image rm wafscope-local:0.1`.
 
 ## Verification record
 
-The original unit suite now runs alongside the [three-phase checks](#three-phase-checks). The initial native Linux checks used two smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use only the supplied synthetic controls for this milestone.
+The original unit suite now runs alongside the [three-phase checks](#three-phase-checks). The initial native Linux checks used two smoke runs using NGINX 1.26.3, ModSecurity 3.0.14 and CRS 3.3.7. Each level produced 10 linked records. Compose configuration validation passed. The [original Docker smoke run](https://github.com/kirtanmaniar06-hub/WAFScope/actions/runs/52952081325) passed on GitHub Actions. A timed release install remains a Day 5 requirement. The Dockerfile uses Debian packages to mirror this test. Resolve and pin a maintained release image before client testing. Use reviewed, de-identified data only.
 
 ## Extended checks
 
@@ -83,8 +83,7 @@ Repeat with PL=2 and PL=3. CI checks these three levels and rejects both PL2 and
 ## Three-phase checks
 
 Run `python -m unittest tests.test_all_phases -v` from the repository root.
-The [consolidated suite](tests/test_all_phases.py) contains 39 correctness checks, 14 decision and regression checks, 7 deployment checks and 3 optional live Docker checks.
-Run `python -m unittest -v` to include the other 25 tests. The three live tests skip by default.
+Run `python -m unittest -v` for the full suite. Live Compose tests are opt-in.
 On Windows, if directory symlinks are unavailable, the configuration-generation test reports a separate skip. Linux CI exercises it.
 
 To include the live tests on Linux or macOS, start Docker and run
@@ -104,4 +103,4 @@ try {
 }
 ```
 
-The live checks validate Compose, build the shop image and run the PL1 smoke controls. They use temporary Compose projects and clean up the smoke project's containers and volume. The local image tag is shared with the normal lab. Ubuntu CI explicitly opts in. The separate multi-level workflow tracks the PL4 checkout finding. These checks cover the Day 1 controls only.
+The live checks use disposable Compose projects for startup, request correlation, replay, imports, comparison, paired timing, exports, recovery and restart. Ubuntu CI also checks the PL4 finding separately.

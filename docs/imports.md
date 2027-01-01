@@ -23,7 +23,7 @@ Before any record enters a preview or SQLite:
 - **Headers:** drops all sensitive/non-allowlisted headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`, `X-Auth-Token`, `X-CSRF-Token`, `X-Session-ID`, `Host`, etc.) and keeps only `Accept`, `Accept-Language`, and supported `Content-Type`.
 - **Destinations:** strips scheme, host, port, and fragment so only origin-form relative targets remain.
 - **Query, form and nested JSON fields:** recursively drops keys matching `SECRET_KEYS` plus extra sensitive keys (`auth`, `bearer`, `ssn`, `email`, `phone`, `phonenumber`, etc.) and external redirect values (`redirect`, `redirect_uri`, `next`, `return_url`).
-- **Logging:** rejected records are counted by reason code only. Raw credentials and rejected records are never logged or stored.
+- **Logging:** rejected records are counted by reason code only. Inspect and de-identify paths, free text and custom fields before mounting samples. Key-based redaction cannot identify every secret. Audit and SQLite volumes retain request data.
 - **Disclosure:** redacted field names are recorded per record so reviewers know sanitization altered the request before replay.
 
 ## Preview and registration
@@ -32,7 +32,9 @@ Every import produces an `ImportPreview` summarizing `total_input`, `accepted`, 
 
 - Records start **unlabelled** (`label = None`, `expected = None`).
 - `register_import()` requires `confirmed=True` and an explicit `label` (`"benign"` or `"security"`).
-- Partial records (`completeness != "complete"`) cannot be registered as complete test cases.
+- Partial records stay in preview. The explicit `--reconstruct-get` option creates new benign path-only cases from GET-only logs. Their source is `reconstructed-log-get-v1`. The dataset records `imported-access-log-get` to distinguish reconstruction from complete captures.
+- Reviewed security imports require an explicit category, a non-private review reference (`--provenance`) and a license identifier (`--license`). The operator must verify the authorization, labels and sanitized content. The CLI checks metadata presence and cannot verify those assertions.
+- Follow the [Docker walkthrough](cli.md) for registration, numeric dataset IDs and replay.
 - Registration preserves the default `wafscope-shop` v`1.0.0` dataset and never overwrites an existing `(name, version)` entry.
 - Registered imports receive canonical SHA-256 content fingerprints via `wafscope.datasets.freeze`.
 

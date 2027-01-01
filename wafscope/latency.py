@@ -4,6 +4,8 @@ from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
+from hashlib import sha256
+import json
 from math import ceil
 from statistics import median
 import time
@@ -46,7 +48,7 @@ def validate_measurement_cases(cases: Iterable[Case]) -> tuple[Case, ...]:
     return selected
 
 
-def _send_local(target: str, case: Case) -> ProbeResponse:
+def _send_local(target: str, case: Case, expected_config=None) -> ProbeResponse:
     """Send one sequential request to the private loopback lab only."""
     port = BASELINE_PORT if target == "baseline" else PROTECTED_PORT
     body = case.body.encode("utf-8") if case.body else None
@@ -65,6 +67,15 @@ def _send_local(target: str, case: Case) -> ProbeResponse:
             res.read()
             elapsed_ms = (time.perf_counter_ns() - start) / 1_000_000.0
         raw_bytes = res.getheader("X-Shop-Bytes")
+        if (res.getheader("X-Lab-Mode") == "baseline") != (target == "baseline"):
+            raise RuntimeError("Unexpected latency listener")
+        if expected_config and res.getheader("X-Lab-Config") != expected_config:
+            raise RuntimeError("Configuration changed during latency measurement")
+        if res.status == 200 and (
+            res.getheader("X-Shop-Target") != sha256(case.path.encode()).hexdigest()
+            or raw_bytes != str(len(body or b""))
+        ):
+            return ProbeResponse(res.status, False, None, None, elapsed_ms, "receipt")
         return ProbeResponse(
             status=res.status,
             shop_reached=res.getheader("X-Shop") == "reached",
@@ -84,6 +95,8 @@ def _send_local(target: str, case: Case) -> ProbeResponse:
 
 
 def _pair_exclusion_reason(base: ProbeResponse, prot: ProbeResponse) -> str | None:
+    if "receipt" in (base.error, prot.error):
+        return "invalid_receipt"
     if base.error or prot.error or base.elapsed_ms is None or prot.elapsed_ms is None:
         return "transport_error"
     if prot.status == 403 and not prot.shop_reached:
@@ -138,6 +151,7 @@ def measure_overhead(
     warmup: int = 5,
     repetitions: int = 20,
     target: str | None = None,
+    expected_config: str | None = None,
     sender: Callable[[str, Case], ProbeResponse] | None = None,
 ) -> dict:
     """Run warm-up and alternating paired latency measurements inside the local lab."""
@@ -148,7 +162,7 @@ def measure_overhead(
     if type(repetitions) is not int or repetitions <= 0:
         raise ValueError("repetitions must be a positive integer")
     approved = validate_measurement_cases(cases)
-    send = sender or _send_local
+    send = sender or (lambda role, case: _send_local(role, case, expected_config))
 
     # Warm-up pairs (discarded)
     for idx in range(warmup):
@@ -206,3 +220,13 @@ def save_latency_run(
                 canonical(summary),
             ),
         ).lastrowid
+
+
+def paired_summary(db, run_id):
+    """Older independent timing snapshots have no run association."""
+    row = db.execute(
+        """SELECT l.summary FROM latency_runs l JOIN runs r USING(dataset_id,config_id)
+           WHERE r.run_id=? AND json_extract(l.summary,'$.run_id')=r.run_id""",
+        (run_id,),
+    ).fetchone()
+    return json.loads(row[0]) if row else None
