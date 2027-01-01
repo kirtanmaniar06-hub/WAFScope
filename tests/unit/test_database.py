@@ -37,7 +37,7 @@ class StorageTests(TestCase):
         self.addCleanup(db.close)
         self.assertEqual(read_dataset(db, self.did), self.ds)
         self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
         self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_frozen_snapshots(self):
@@ -119,10 +119,39 @@ class StorageTests(TestCase):
         self.assertNotEqual(rows[0][2], rows[1][2])
 
     def test_future_schema_is_not_overwritten(self):
-        self.db.execute("PRAGMA user_version=2")
+        self.db.execute("PRAGMA user_version=3")
         with self.assertRaisesRegex(ValueError, "version"):
             connect(self.path)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
+
+    def test_v1_migrates_to_v2_preserving_history(self):
+        import sqlite3 as raw_sqlite
+
+        v1_path = self.root / "v1.sqlite"
+        schema_text = (
+            Path(__file__).resolve().parents[2] / "wafscope" / "schema.sql"
+        ).read_text(encoding="utf-8")
+        v1_schema = schema_text.split("CREATE TABLE latency_runs")[0]
+        raw = raw_sqlite.connect(v1_path)
+        raw.executescript(f"BEGIN IMMEDIATE;\n{v1_schema}\nPRAGMA user_version=1;\nCOMMIT;")
+        raw.execute(
+            """INSERT INTO datasets(name,version,content_hash,record_count,source,created_at,manifest)
+            VALUES('shop','1',?,1,'synthetic','2027-01-01T00:00:00+00:00','{}')""",
+            ("a" * 64,),
+        )
+        raw.commit()
+        raw.close()
+
+        migrated = connect(v1_path)
+        self.addCleanup(migrated.close)
+        self.assertEqual(migrated.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(
+            migrated.execute("SELECT name FROM datasets").fetchone()[0], "shop"
+        )
+        self.assertEqual(
+            migrated.execute("SELECT count(*) FROM latency_runs").fetchone()[0], 0
+        )
+        self.assertEqual(migrated.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_reopen_after_bulk_import(self):
         from wafscope.datasets import freeze
